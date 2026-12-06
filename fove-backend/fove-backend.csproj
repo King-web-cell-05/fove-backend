@@ -5,7 +5,8 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>fove_backend</RootNamespace>
-	</PropertyGroup>
+	  <UserSecretsId>4fea22f8-c441-4668-9d9f-e94b35e6731d</UserSecretsId>
+  </PropertyGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
