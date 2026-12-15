@@ -67,6 +67,7 @@ This needs three things:
 | `GET /api/admin/hazards/{id}/photos/{photoId}` | Admins only. 200 with a JPEG |
 | `GET /api/admin/users` | Admins only. 200 with accounts, newest first. Options: `verified` (`true` or `false`), `search` (name or email), `page`, `pageSize` |
 | `GET /api/admin/users/counts` | Admins only. 200 with the number of verified and unverified accounts |
+| `POST /api/admin/users/{id}/suspension` | Admins only. 204 after suspending or restoring an account with `suspended`, or 409 for another admin |
 | `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
 | `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |

@@ -18,6 +18,12 @@ public class UserListQuery
     public int PageSize { get; set; } = 20;
 }
 
+public class SuspensionRequest
+{
+    [Required]
+    public bool? Suspended { get; set; }
+}
+
 public record UserSummary(
     string Id,
     string FullName,

@@ -138,6 +138,60 @@ public sealed class AdminTests : IDisposable
         Assert.Equal(1, items[2].GetProperty("reportCount").GetInt32());
     }
 
+    private Task<string> UserId(string email) => _api.QueryAsync(db =>
+        db.Users.Where(user => user.Email == email).Select(user => user.Id).SingleAsync());
+
+    private static Task<HttpResponseMessage> Suspend(HttpClient client, string id, bool suspended) =>
+        client.PostAsJsonAsync($"/api/admin/users/{id}/suspension", new { suspended });
+
+    [Fact]
+    public async Task Suspending_signs_a_user_out_and_restoring_lets_them_back_in()
+    {
+        var ada = await _api.SignedIn();
+        await Submit(ada);
+        var id = await UserId("ada@example.com");
+        var admin = await Admin();
+        var login = new { email = "ada@example.com", password = "Str0ng!pass" };
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Suspend(admin, id, true)).StatusCode);
+        // Doing it twice is harmless
+        Assert.Equal(HttpStatusCode.NoContent, (await Suspend(admin, id, true)).StatusCode);
+        _api.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ada.GetAsync("/api/auth/me")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await ada.PostAsJsonAsync("/api/auth/login", login)).StatusCode);
+        // Their reports are kept
+        Assert.Equal(1, await _api.QueryAsync(db => db.HazardReports.CountAsync()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Suspend(admin, id, false)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await ada.PostAsJsonAsync("/api/auth/login", login)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admins_cannot_be_suspended_and_users_cannot_suspend()
+    {
+        var ada = await _api.SignedIn();
+        var admin = await Admin();
+        var adminId = await UserId(AdminEmail);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Suspend(admin, adminId, true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Suspend(ada, adminId, true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await Suspend(_api.HttpsClient(), adminId, true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Suspend(admin, "nobody", true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await admin.PostAsJsonAsync(
+                $"/api/admin/users/{await UserId("ada@example.com")}/suspension",
+                new { })).StatusCode);
+
+        Assert.False(await _api.QueryAsync(db => db.Users.AnyAsync(user => user.IsSuspended)));
+    }
+
     [Fact]
     public async Task Inspectors_are_not_admins()
     {
