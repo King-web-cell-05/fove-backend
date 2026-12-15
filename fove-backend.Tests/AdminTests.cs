@@ -1,0 +1,241 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using fove_backend.Models;
+using fove_backend.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
+using static fove_backend.Tests.ReportHelpers;
+
+namespace fove_backend.Tests;
+
+public sealed class AdminTests : IDisposable
+{
+    private const string AdminEmail = "staff@example.com";
+
+    private readonly FoveApiFactory _api = new();
+
+    public void Dispose() => _api.Dispose();
+
+    private async Task<(int Code, string Output)> Run(string command, string email)
+    {
+        var output = new StringWriter();
+        var code = await AdminCommand.RunAsync(_api.Services, command, email, output);
+        return (code, output.ToString());
+    }
+
+    private async Task<HttpClient> Admin()
+    {
+        var client = await _api.SignedIn(AdminEmail);
+        Assert.Equal(0, (await Run(AdminCommand.Make, AdminEmail)).Code);
+        // The role is in the session from the next sign-in
+        var login = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { email = AdminEmail, password = "Str0ng!pass" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        return client;
+    }
+
+    private Task<Guid> HazardId() => _api.QueryAsync(db => db.Hazards.Select(h => h.Id).SingleAsync());
+
+    private static Task<HttpResponseMessage> Review(
+        HttpClient client,
+        Guid id,
+        string from,
+        string to,
+        int categoryId = 1,
+        string severity = "High") =>
+        client.PostAsJsonAsync(
+            $"/api/admin/hazards/{id}/review",
+            new { currentStatus = from, status = to, categoryId, severity });
+
+    [Fact]
+    public async Task Only_admins_can_use_any_admin_address()
+    {
+        var user = await _api.SignedIn();
+        await Submit(user);
+        var id = await HazardId();
+        string[] addresses = ["", "/counts", $"/{id}", $"/{id}/photos/{Guid.NewGuid()}"];
+
+        foreach (var (client, expected) in new[]
+        {
+            (_api.HttpsClient(), HttpStatusCode.Unauthorized),
+            (user, HttpStatusCode.Forbidden)
+        })
+        {
+            foreach (var address in addresses)
+            {
+                Assert.Equal(
+                    expected,
+                    (await client.GetAsync($"/api/admin/hazards{address}")).StatusCode);
+            }
+
+            Assert.Equal(expected, (await Review(client, id, "Submitted", "Verified")).StatusCode);
+        }
+
+        Assert.Equal(
+            HazardStatus.Submitted,
+            await _api.QueryAsync(db => db.Hazards.Select(h => h.Status).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Inspectors_are_not_admins()
+    {
+        var client = await _api.SignedIn();
+        using (var scope = _api.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByEmailAsync("ada@example.com");
+            await users.AddToRoleAsync(user!, AppRoles.Inspector);
+        }
+
+        await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { email = "ada@example.com", password = "Str0ng!pass" });
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await client.GetAsync("/api/admin/hazards")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_command_refuses_unknown_unverified_and_suspended_accounts()
+    {
+        Assert.Equal(1, (await Run(AdminCommand.Make, "nobody@example.com")).Code);
+
+        await _api.SignedIn("new@example.com");
+        await _api.QueryAsync(db => db.Users.ExecuteUpdateAsync(
+            set => set.SetProperty(user => user.EmailConfirmed, false)));
+        Assert.Contains("not verified", (await Run(AdminCommand.Make, "new@example.com")).Output);
+
+        await _api.QueryAsync(db => db.Users.ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.EmailConfirmed, true)
+            .SetProperty(user => user.IsSuspended, true)));
+        Assert.Contains("suspended", (await Run(AdminCommand.Make, "new@example.com")).Output);
+
+        Assert.Equal(0, await _api.QueryAsync(db => db.UserRoles.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Removing_an_admin_ends_the_session()
+    {
+        var admin = await Admin();
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/hazards")).StatusCode);
+
+        Assert.Equal(0, (await Run(AdminCommand.Remove, AdminEmail)).Code);
+        Assert.Equal(1, (await Run(AdminCommand.Remove, AdminEmail)).Code);
+        _api.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await admin.GetAsync("/api/admin/hazards")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_admin_verifies_and_corrects_a_hazard()
+    {
+        var ada = await _api.SignedIn();
+        var report = await Submit(ada);
+        var admin = await Admin();
+        var id = await HazardId();
+
+        var waiting = await admin.GetFromJsonAsync<JsonElement>("/api/admin/hazards");
+        Assert.Equal("Deep pothole", waiting.GetProperty("items")[0].GetProperty("title").GetString());
+
+        // A moment later, so that the history has a clear order
+        _api.Clock.Advance(TimeSpan.FromSeconds(5));
+        var response = await Review(admin, id, "Submitted", "Verified", categoryId: 4, severity: "Critical");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var hazard = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Verified", hazard.GetProperty("status").GetString());
+        Assert.Equal("Flooding", hazard.GetProperty("category").GetString());
+        Assert.Equal("Critical", hazard.GetProperty("severity").GetString());
+        // What the reporter said stays the same
+        Assert.Equal("High", hazard.GetProperty("reports")[0].GetProperty("severity").GetString());
+        Assert.Equal(2, hazard.GetProperty("statusHistory").GetArrayLength());
+        Assert.Equal("Verified", hazard.GetProperty("statusHistory")[1].GetProperty("status").GetString());
+
+        // The reporter and the map see the decision
+        var own = await ada.GetFromJsonAsync<JsonElement>(
+            $"/api/reports/{report.GetProperty("id").GetString()}");
+        Assert.Equal("Verified", own.GetProperty("status").GetString());
+        var map = await ada.GetFromJsonAsync<JsonElement>(
+            "/api/hazards?south=6&west=3&north=7&east=4&stage=Verified");
+        Assert.Equal(1, map.GetProperty("hazards").GetArrayLength());
+
+        var counts = await admin.GetFromJsonAsync<JsonElement>("/api/admin/hazards/counts");
+        Assert.Equal(0, counts.GetProperty("waiting").GetInt32());
+        Assert.Equal(1, counts.GetProperty("verified").GetInt32());
+    }
+
+    [Fact]
+    public async Task Correcting_details_alone_adds_no_history()
+    {
+        await Submit(await _api.SignedIn());
+        var admin = await Admin();
+        var response = await Review(
+            admin,
+            await HazardId(),
+            "Submitted",
+            "Submitted",
+            severity: "Low");
+        var hazard = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Low", hazard.GetProperty("severity").GetString());
+        Assert.Equal(1, hazard.GetProperty("statusHistory").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Impossible_late_and_invalid_decisions_change_nothing()
+    {
+        await Submit(await _api.SignedIn());
+        var admin = await Admin();
+        var id = await HazardId();
+
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (await Review(admin, id, "Submitted", "Resolved")).StatusCode);
+        // Based on a status that is not true
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (await Review(admin, id, "UnderReview", "Rejected")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await Review(admin, id, "Submitted", "Verified", categoryId: 99)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await Review(admin, id, "Submitted", "Fixed")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await Review(admin, Guid.NewGuid(), "Submitted", "Verified")).StatusCode);
+
+        var hazard = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/hazards/{id}");
+        Assert.Equal("Submitted", hazard.GetProperty("status").GetString());
+        Assert.Equal(1, hazard.GetProperty("statusHistory").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Admins_can_open_photos_only_through_the_right_hazard()
+    {
+        var ada = await _api.SignedIn();
+        var report = await Submit(ada);
+        using var bitmap = new SKBitmap(40, 30);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var content = new ByteArrayContent(data.ToArray());
+        content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        var upload = await ada.PostAsync(
+            $"/api/reports/{report.GetProperty("id").GetString()}/photos",
+            content);
+        var photoId = (await upload.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetString();
+        var admin = await Admin();
+
+        var photo = await admin.GetAsync($"/api/admin/hazards/{await HazardId()}/photos/{photoId}");
+        Assert.Equal("image/jpeg", photo.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await admin.GetAsync($"/api/admin/hazards/{Guid.NewGuid()}/photos/{photoId}")).StatusCode);
+    }
+}

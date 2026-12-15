@@ -1,0 +1,230 @@
+using fove_backend.Data;
+using fove_backend.DTOs.Admin;
+using fove_backend.DTOs.Reports;
+using fove_backend.Models;
+using fove_backend.Services.Photos;
+using Microsoft.EntityFrameworkCore;
+
+namespace fove_backend.Services;
+
+public enum ReviewStatus
+{
+    Saved,
+    NotFound,
+    UnknownCategory,
+    NotAllowed,
+    ChangedBySomeoneElse
+}
+
+/// <summary>Everything admins do with hazards. Only AdminController may use this.</summary>
+public class HazardReviewService(
+    AppDbContext db,
+    IPhotoStorage storage,
+    TimeProvider clock,
+    ILogger<HazardReviewService> logger)
+{
+    /// <summary>Which steps make sense. A hazard must be verified before it can be resolved.</summary>
+    private static HazardStatus[] NextAfter(HazardStatus status) => status switch
+    {
+        HazardStatus.Submitted =>
+            [HazardStatus.Verified, HazardStatus.UnderReview, HazardStatus.FurtherInspection, HazardStatus.Rejected],
+        HazardStatus.UnderReview =>
+            [HazardStatus.Verified, HazardStatus.FurtherInspection, HazardStatus.Rejected],
+        HazardStatus.FurtherInspection =>
+            [HazardStatus.Verified, HazardStatus.UnderReview, HazardStatus.Rejected],
+        HazardStatus.Verified =>
+            [HazardStatus.InProgress, HazardStatus.Resolved, HazardStatus.FurtherInspection],
+        HazardStatus.InProgress => [HazardStatus.Resolved, HazardStatus.Verified],
+        // Mistakes can be undone, and a repaired road can break again
+        HazardStatus.Resolved => [HazardStatus.Verified],
+        HazardStatus.Rejected => [HazardStatus.UnderReview],
+        _ => []
+    };
+
+    private static HazardStatus[] StatusesOf(ReviewStage stage) => stage switch
+    {
+        ReviewStage.Waiting =>
+            [HazardStatus.Submitted, HazardStatus.UnderReview, HazardStatus.FurtherInspection],
+        ReviewStage.Verified => [HazardStatus.Verified, HazardStatus.InProgress],
+        ReviewStage.Resolved => [HazardStatus.Resolved],
+        _ => [HazardStatus.Rejected]
+    };
+
+    public async Task<ReviewCounts> CountAsync(CancellationToken cancellationToken)
+    {
+        var counts = await db.Hazards
+            .GroupBy(hazard => hazard.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Status, group => group.Count, cancellationToken);
+
+        int Of(ReviewStage stage) =>
+            StatusesOf(stage).Sum(status => counts.GetValueOrDefault(status));
+
+        return new ReviewCounts(
+            Of(ReviewStage.Waiting),
+            Of(ReviewStage.Verified),
+            Of(ReviewStage.Resolved),
+            Of(ReviewStage.Rejected));
+    }
+
+    public async Task<PagedResponse<ReviewSummary>> ListAsync(
+        ReviewListQuery query,
+        CancellationToken cancellationToken)
+    {
+        var statuses = StatusesOf(query.Stage);
+        var hazards = db.Hazards.Where(hazard => statuses.Contains(hazard.Status));
+        var totalCount = await hazards.CountAsync(cancellationToken);
+
+        // Version 7 ids begin with the creation time. Whoever waits longest is
+        // first in the queue, everything else is newest first.
+        hazards = query.Stage == ReviewStage.Waiting
+            ? hazards.OrderBy(hazard => hazard.Id)
+            : hazards.OrderByDescending(hazard => hazard.Id);
+
+        var items = await hazards
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .Select(hazard => new ReviewSummary(
+                hazard.Id,
+                hazard.Reports.OrderBy(report => report.Id).Select(report => report.Title).First(),
+                hazard.Category.Name,
+                hazard.Severity,
+                hazard.Status,
+                hazard.RoadName,
+                hazard.Reports.SelectMany(report => report.Photos).Count(),
+                hazard.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResponse<ReviewSummary>(items, query.Page, query.PageSize, totalCount);
+    }
+
+    public async Task<ReviewDetails?> FindAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var hazard = await db.Hazards
+            .Where(hazard => hazard.Id == id)
+            .Select(hazard => new ReviewDetails(
+                hazard.Id,
+                hazard.CategoryId,
+                hazard.Category.Name,
+                hazard.Severity,
+                hazard.Status,
+                hazard.RoadName,
+                hazard.Latitude,
+                hazard.Longitude,
+                hazard.CreatedAt,
+                hazard.Reports
+                    .OrderBy(report => report.Id)
+                    .Select(report => new ReviewReport(
+                        report.Id,
+                        report.Title,
+                        report.Description,
+                        report.Severity,
+                        db.Users
+                            .Where(user => user.Id == report.ReporterId)
+                            .Select(user => user.FullName)
+                            .First(),
+                        report.CreatedAt,
+                        report.Photos
+                            .OrderBy(photo => photo.Id)
+                            .Select(photo => new PhotoResponse(photo.Id, photo.Width, photo.Height))
+                            .ToList()))
+                    .ToList(),
+                hazard.StatusChanges
+                    .OrderBy(change => change.Id)
+                    .Select(change => new ReviewChange(
+                        change.Status,
+                        db.Users
+                            .Where(user => user.Id == change.ChangedById)
+                            .Select(user => user.FullName)
+                            .First(),
+                        change.ChangedAt))
+                    .ToList(),
+                Array.Empty<HazardStatus>()))
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return hazard is null ? null : hazard with { NextStatuses = NextAfter(hazard.Status) };
+    }
+
+    public async Task<ReviewStatus> ReviewAsync(
+        Guid id,
+        ReviewRequest request,
+        string adminId,
+        CancellationToken cancellationToken)
+    {
+        var current = request.CurrentStatus!.Value;
+        var next = request.Status!.Value;
+        var categoryId = request.CategoryId!.Value;
+        var severity = request.Severity!.Value;
+
+        if (!await db.Hazards.AnyAsync(hazard => hazard.Id == id, cancellationToken))
+        {
+            return ReviewStatus.NotFound;
+        }
+
+        if (!await db.HazardCategories.AnyAsync(
+                category => category.Id == categoryId,
+                cancellationToken))
+        {
+            return ReviewStatus.UnknownCategory;
+        }
+
+        if (next != current && !NextAfter(current).Contains(next))
+        {
+            return ReviewStatus.NotAllowed;
+        }
+
+        // The change and its history are saved together or not at all.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // Checking the status inside the update means that two admins can never
+        // both decide about the same hazard.
+        var updated = await db.Hazards
+            .Where(hazard => hazard.Id == id && hazard.Status == current)
+            .ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(hazard => hazard.Status, next)
+                    .SetProperty(hazard => hazard.CategoryId, categoryId)
+                    .SetProperty(hazard => hazard.Severity, severity),
+                cancellationToken);
+        if (updated == 0)
+        {
+            return ReviewStatus.ChangedBySomeoneElse;
+        }
+
+        if (next != current)
+        {
+            var now = clock.GetUtcNow();
+            db.Add(new HazardStatusChange
+            {
+                Id = Guid.CreateVersion7(now),
+                HazardId = id,
+                Status = next,
+                ChangedById = adminId,
+                ChangedAt = now
+            });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        logger.LogInformation(
+            "Admin {AdminId} reviewed hazard {HazardId}: {From} to {To}, category {CategoryId}, severity {Severity}.",
+            adminId,
+            id,
+            current,
+            next,
+            categoryId,
+            severity);
+        return ReviewStatus.Saved;
+    }
+
+    public async Task<Stream?> OpenPhotoAsync(
+        Guid id,
+        Guid photoId,
+        CancellationToken cancellationToken) =>
+        await db.HazardReports.AnyAsync(
+            report => report.HazardId == id && report.Photos.Any(photo => photo.Id == photoId),
+            cancellationToken)
+            ? storage.OpenRead(photoId)
+            : null;
+}

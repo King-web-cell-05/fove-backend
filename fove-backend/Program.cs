@@ -102,6 +102,7 @@ builder.Services.AddScoped<ReportPhotoService>();
 builder.Services.AddSingleton<PhotoProcessor>();
 builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
 builder.Services.AddScoped<HazardMapService>();
+builder.Services.AddScoped<HazardReviewService>();
 
 // Weather (no API key needed)
 builder.Services.AddMemoryCache();
@@ -232,7 +233,19 @@ builder.Services
     });
 builder.Services.AddOpenApi();
 
+// "make-admin someone@example.com" changes one account and stops. No web server starts.
+var isAdminCommand = args is [AdminCommand.Make or AdminCommand.Remove, _];
+if (isAdminCommand)
+{
+    builder.Logging.ClearProviders();
+}
+
 var app = builder.Build();
+
+if (isAdminCommand)
+{
+    return await AdminCommand.RunAsync(app.Services, args[0], args[1], Console.Out);
+}
 
 // HTTP pipeline
 app.UseExceptionHandler();
@@ -261,3 +274,4 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+return 0;

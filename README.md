@@ -60,6 +60,11 @@ This needs three things:
 | `GET /api/places/name` | 200 with the road or area at `latitude`, `longitude`, or 503 |
 | `GET /api/places/photos` | 200 with photos of known places within 10 km, or 503 |
 | `GET /api/reports/counts` | 200 with the number of your own reports at each stage |
+| `GET /api/admin/hazards` | Admins only. 200 with hazards to review. Options: `stage` (`Waiting`, `Verified`, `Resolved`, `Rejected`), `page`, `pageSize` |
+| `GET /api/admin/hazards/counts` | Admins only. 200 with the number of hazards at each stage |
+| `GET /api/admin/hazards/{id}` | Admins only. 200 with every report, photo and status change of one hazard |
+| `POST /api/admin/hazards/{id}/review` | Admins only. 200 after a status change or correction, or 409 if it is not allowed or someone else was first |
+| `GET /api/admin/hazards/{id}/photos/{photoId}` | Admins only. 200 with a JPEG |
 | `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
 | `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
@@ -73,6 +78,18 @@ Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code 
 ## Sessions
 
 Sessions use an HTTP-only cookie and end after 7 days without activity. Without "Remember me" the cookie is removed when the browser closes. Five wrong passwords lock sign-in for 5 minutes. Suspending an account or changing its security stamp ends existing sessions within a minute.
+
+## Admins
+
+Nobody can become an admin through the website. Register and verify the account as usual, then run this on the server:
+
+```powershell
+dotnet run --project fove-backend --launch-profile http -- make-admin someone@example.com
+```
+
+With Ubuntu (WSL2), put `wsl -d Ubuntu --` in front and keep your usual `--artifacts-path` before the last `--`. If the API is running, also add `--no-build` there. Use `remove-admin` to take the role away, which also ends that account's sessions within a minute.
+
+A hazard must be verified before it can be resolved. Every status change is kept with the admin who made it.
 
 ## Hazard reports
 
