@@ -1,4 +1,6 @@
 
+using System.Security.Claims;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using fove_backend.Configuration;
 using fove_backend.Controllers;
@@ -6,6 +8,8 @@ using fove_backend.Data;
 using fove_backend.Models;
 using fove_backend.Services;
 using fove_backend.Services.Email;
+using fove_backend.Services.Photos;
+using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -90,6 +94,21 @@ builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<LoginService>();
 
+// Hazard reporting
+builder.Services.AddScoped<HazardReportService>();
+builder.Services.AddScoped<ReportPhotoService>();
+builder.Services.AddSingleton<PhotoProcessor>();
+builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
+builder.Services.AddScoped<HazardMapService>();
+
+// Weather (no API key needed)
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>(client =>
+{
+    client.BaseAddress = new Uri("https://api.open-meteo.com/");
+    client.Timeout = TimeSpan.FromSeconds(8);
+});
+
 builder.Services
     .AddHttpClient<IEmailService, BrevoEmailService>(client =>
     {
@@ -98,7 +117,7 @@ builder.Services
     })
     .RedactLoggedHeaders(["api-key"]);
 
-// Rate limiting: each IP address gets a fixed number of auth requests per minute
+// Rate limiting: auth requests per IP address, everything else per signed-in user
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -114,13 +133,32 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1)
             }));
 
+    AddHourlyUserLimit(ReportsController.CreateRateLimitPolicy, "RateLimiting:ReportsPerHour", 30);
+    AddHourlyUserLimit(ReportsController.PhotoRateLimitPolicy, "RateLimiting:PhotosPerHour", 120);
+
+    AddHourlyUserLimit(WeatherController.RateLimitPolicy, "RateLimiting:WeatherPerHour", 300);
+
+    void AddHourlyUserLimit(string policy, string setting, int defaultLimit) =>
+        options.AddPolicy(policy, context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? context.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = context.RequestServices
+                        .GetRequiredService<IConfiguration>()
+                        .GetValue(setting, defaultLimit),
+                    Window = TimeSpan.FromHours(1)
+                }));
+
     options.OnRejected = async (context, cancellationToken) =>
         await context.HttpContext.Response.WriteAsJsonAsync(
             new ProblemDetails
             {
                 Status = StatusCodes.Status429TooManyRequests,
                 Title = "Too Many Requests",
-                Detail = "Too many attempts. Please wait a minute and try again."
+                Detail = "Too many attempts. Please wait a while and try again."
             },
             options: null,
             contentType: "application/problem+json",
@@ -144,7 +182,17 @@ builder.Services.AddCors(options =>
 builder.Services.AddProblemDetails();
 
 // Controllers and OpenAPI
-builder.Services.AddControllers();
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Send and accept enum names such as "High", never numbers
+        options.JsonSerializerOptions.Converters.Add(
+            new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
+
+        // Keep C# type names out of error messages for malformed JSON
+        options.AllowInputFormatterExceptionMessages = false;
+    });
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -166,9 +214,11 @@ if (!app.Environment.IsDevelopment())
 
 app.UseCors(FrontendCorsPolicy);
 
+app.UseAuthentication();
+
+// After authentication, so report limits can be counted per user
 app.UseRateLimiter();
 
-app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

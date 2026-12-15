@@ -12,6 +12,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<EmailVerificationCode> EmailVerificationCodes =>
         Set<EmailVerificationCode>();
 
+    public DbSet<HazardCategory> HazardCategories => Set<HazardCategory>();
+
+    public DbSet<Hazard> Hazards => Set<Hazard>();
+
+    public DbSet<HazardReport> HazardReports => Set<HazardReport>();
+
+    public DbSet<ReportPhoto> ReportPhotos => Set<ReportPhoto>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -64,6 +72,96 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .WithMany()
                 .HasForeignKey(code => code.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Hazard configuration. Restrict means the database refuses to delete a
+        // category or user that hazard records still depend on.
+        builder.Entity<HazardCategory>(entity =>
+        {
+            entity.ToTable("HazardCategories");
+            entity.Property(category => category.Name).HasMaxLength(80).IsRequired();
+            entity.HasIndex(category => category.Name).IsUnique();
+
+            entity.HasData(
+                new HazardCategory { Id = 1, Name = "Pothole" },
+                new HazardCategory { Id = 2, Name = "Road crack" },
+                new HazardCategory { Id = 3, Name = "Damaged road surface" },
+                new HazardCategory { Id = 4, Name = "Flooding" },
+                new HazardCategory { Id = 5, Name = "Road obstruction" });
+        });
+
+        builder.Entity<Hazard>(entity =>
+        {
+            entity.ToTable("Hazards", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Hazards_Latitude", "\"Latitude\" BETWEEN -90 AND 90");
+                table.HasCheckConstraint(
+                    "CK_Hazards_Longitude", "\"Longitude\" BETWEEN -180 AND 180");
+            });
+
+            entity.Property(hazard => hazard.Severity).HasConversion<string>().HasMaxLength(20);
+            entity.Property(hazard => hazard.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(hazard => hazard.RoadName).HasMaxLength(200);
+
+            entity.HasOne(hazard => hazard.Category)
+                .WithMany()
+                .HasForeignKey(hazard => hazard.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<HazardReport>(entity =>
+        {
+            entity.ToTable("HazardReports", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_HazardReports_Latitude", "\"Latitude\" BETWEEN -90 AND 90");
+                table.HasCheckConstraint(
+                    "CK_HazardReports_Longitude", "\"Longitude\" BETWEEN -180 AND 180");
+            });
+
+            entity.Property(report => report.Title).HasMaxLength(120).IsRequired();
+            entity.Property(report => report.Description).HasMaxLength(2000).IsRequired();
+            entity.Property(report => report.Severity).HasConversion<string>().HasMaxLength(20);
+
+            // Serves "my reports, newest first"
+            entity.HasIndex(report => new { report.ReporterId, report.Id });
+
+            entity.HasOne(report => report.Hazard)
+                .WithMany(hazard => hazard.Reports)
+                .HasForeignKey(report => report.HazardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(report => report.ReporterId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ReportPhoto>(entity =>
+        {
+            entity.ToTable("ReportPhotos");
+
+            entity.HasOne<HazardReport>()
+                .WithMany(report => report.Photos)
+                .HasForeignKey(photo => photo.ReportId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<HazardStatusChange>(entity =>
+        {
+            entity.ToTable("HazardStatusChanges");
+            entity.Property(change => change.Status).HasConversion<string>().HasMaxLength(20);
+
+            entity.HasOne<Hazard>()
+                .WithMany(hazard => hazard.StatusChanges)
+                .HasForeignKey(change => change.HazardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(change => change.ChangedById)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using fove_backend.Data;
 using fove_backend.Services.Email;
+using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -24,7 +25,12 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
     public TestClock Clock { get; } = new();
 
+    public FakeWeatherServer Weather { get; } = new();
+
     public int AuthRequestsPerMinute { get; init; } = 1000;
+
+    public string PhotoFolder { get; } =
+        Path.Combine(Path.GetTempPath(), $"fove-tests-{Guid.NewGuid():N}");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -32,6 +38,7 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
         builder.UseEnvironment("Testing");
         builder.UseSetting("EmailVerification:HashKey", new string('t', 48));
+        builder.UseSetting("PhotoStorage:Path", PhotoFolder);
         builder.UseSetting(
             "RateLimiting:AuthRequestsPerMinute",
             AuthRequestsPerMinute.ToString());
@@ -44,6 +51,10 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IEmailService>();
             services.AddSingleton<IEmailService>(Email);
+
+            // The real weather client, but talking to a fake server
+            services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
+                .ConfigurePrimaryHttpMessageHandler(() => Weather);
 
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
@@ -64,6 +75,26 @@ public class FoveApiFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         _connection.Dispose();
+        if (Directory.Exists(PhotoFolder))
+        {
+            Directory.Delete(PhotoFolder, recursive: true);
+        }
+    }
+}
+
+public class FakeWeatherServer : HttpMessageHandler
+{
+    public List<string> Requests { get; } = [];
+
+    public Func<HttpResponseMessage> Respond { get; set; } =
+        () => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError);
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        Requests.Add(request.RequestUri!.ToString());
+        return Task.FromResult(Respond());
     }
 }
 

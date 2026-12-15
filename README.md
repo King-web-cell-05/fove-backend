@@ -21,6 +21,24 @@ dotnet run --project fove-backend --launch-profile http
 
 The API runs at http://localhost:5282. The frontend reads that address from `NEXT_PUBLIC_API_URL`.
 
+### If Windows blocks the build
+
+Smart App Control can block freshly built files with "An Application Control policy has blocked this file". Run the API and tests in Ubuntu (WSL2) instead, from PowerShell in this folder:
+
+```powershell
+wsl -d Ubuntu -- dotnet run --project fove-backend --launch-profile http --artifacts-path /tmp/fove-run
+```
+
+```powershell
+wsl -d Ubuntu -- dotnet test fove-backend.Tests --artifacts-path /tmp/fove-test
+```
+
+This needs three things:
+
+- The `dotnet-sdk-10.0` package in Ubuntu.
+- `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig`, so Ubuntu can reach PostgreSQL on Windows through `localhost`.
+- A link from `~/.microsoft/usersecrets/<UserSecretsId>` to the same folder in `%APPDATA%\Microsoft\UserSecrets`.
+
 ## Endpoints
 
 | Method and path | Result |
@@ -31,6 +49,14 @@ The API runs at http://localhost:5282. The frontend reads that address from `NEX
 | `POST /api/auth/login` | 200, sets the `fove.session` cookie |
 | `POST /api/auth/logout` | 204, removes the cookie |
 | `GET /api/auth/me` | 200 with the signed-in user, or 401 |
+| `GET /api/reports/categories` | 200 with the hazard categories, no sign-in needed |
+| `POST /api/reports` | 201, submits a hazard report |
+| `GET /api/reports` | 200 with your own reports, newest first. Options: `page`, `pageSize` (up to 100), `status` |
+| `GET /api/reports/{id}` | 200 with one of your own reports and its status history, or 404 |
+| `POST /api/reports/{id}/photos` | 201, adds one photo. The request body is the image file itself |
+| `GET /api/reports/{id}/photos/{photoId}` | 200 with a JPEG from one of your own reports, or 404 |
+| `GET /api/hazards` | 200 with everyone's hazards in a map area. Needs `south`, `west`, `north`, `east`. Options: `categoryId`, `severity`, `stage` |
+| `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
 
@@ -41,6 +67,29 @@ Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code 
 ## Sessions
 
 Sessions use an HTTP-only cookie and end after 7 days without activity. Without "Remember me" the cookie is removed when the browser closes. Five wrong passwords lock sign-in for 5 minutes. Suspending an account or changing its security stamp ends existing sessions within a minute.
+
+## Hazard reports
+
+A hazard is one real problem on a road, and can have several reports from different people. `Hazards` holds the current category, severity and status. `HazardReports` keeps what each person submitted. `HazardStatusChanges` records every status and who set it.
+
+- Severity: `Low`, `Moderate`, `High`, `Critical`
+- Status: `Submitted`, `UnderReview`, `FurtherInspection`, `Verified`, `InProgress`, `Resolved`, `Rejected`
+
+The server sets the reporter, and every new hazard starts as `Submitted`. Locations must fall inside a rough box around Nigeria. Each user can submit 30 reports an hour.
+
+## Photos
+
+A report can have 4 photos: JPEG, PNG or WebP, up to 10 MB each. Each user can add 120 an hour. Photos can be added until the hazard is resolved or rejected.
+
+Every upload is redrawn as a new JPEG of at most 2048 pixels, which removes GPS position, camera details and other hidden data. The original is not kept.
+
+Files are saved in `fove-backend/App_Data/photos`, which Git ignores. Set `PhotoStorage:Path` to use another folder. Back this folder up together with the database. To use cloud storage later, add another `IPhotoStorage`.
+
+## Map and weather
+
+The map groups statuses into three stages: `Reported` (not checked yet), `Verified` (confirmed or being repaired) and `Resolved`. Open hazards are shown unless `stage` is given, and rejected ones never are. It returns the newest 500 in the area and only basic facts: titles, descriptions, photos and reporters stay private.
+
+Weather comes from Open-Meteo through this API. Locations are rounded to about 11 km and answers are cached for 15 minutes. The free plan needs no key, allows 10,000 calls a day, and is for non-commercial use only. The website must credit Open-Meteo.
 
 ## Tests
 
