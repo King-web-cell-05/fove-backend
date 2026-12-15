@@ -146,7 +146,8 @@ public sealed class PlaceTests : IDisposable
                         File(1, "Allen Avenue 01.jpg"),
                         File(2, "Allen Avenue in Kano.jpg", 12.0),
                         File(4, "Allen Avenue market.jpg", 6.6),
-                        File(5, "Allen Avenue map.jpg")
+                        File(5, "Allen Avenue map.jpg"),
+                        File(0, "Allen Avenue cinema Section 016.jpg")
                     }
                 }
             }));

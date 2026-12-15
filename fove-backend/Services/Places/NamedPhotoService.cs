@@ -48,8 +48,11 @@ public partial class NamedPhotoService(
         {
             var pages = await SearchAsync(clean, cancellationToken);
             IReadOnlyList<NamedPhoto> photos = [.. pages
-                .OrderBy(page => page.Index)
+                // "Allen Avenue" is more about the road than "Shop beside Allen Avenue"
+                .OrderBy(page => page.Title.Length)
+                .ThenBy(page => page.Index)
                 .Where(page => WikimediaFiles.IsPhoto(page.Title)
+                    && !Drawing().IsMatch(page.Title)
                     && page.Imageinfo is { Length: > 0 }
                     // Many towns have a road with the same name
                     && (page.Coordinates is not { Length: > 0 } spots
@@ -87,7 +90,7 @@ public partial class NamedPhotoService(
         var search = Uri.EscapeDataString($"intitle:\"{name}\" Nigeria filetype:bitmap");
         Task<WikimediaFiles.Page[]> Ask() => WikimediaFiles.QueryAsync(
             http,
-            $"generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch={search}"
+            $"generator=search&gsrnamespace=6&gsrlimit=50&gsrsearch={search}"
             + $"&prop=imageinfo%7Ccoordinates&colimit=50&{WikimediaFiles.ImageInfoQuery}",
             cancellationToken);
 
@@ -113,6 +116,11 @@ public partial class NamedPhotoService(
 
     [GeneratedRegex(@"[\d\s().-]+$")]
     private static partial Regex Digits();
+
+    [GeneratedRegex(
+        @"\b(elevation|section|floor plan|site plan|plan|drawing|sketch|blueprint|designed by)\b",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex Drawing();
 
     // Such as A5 or F266, which nobody writes on a photo
     [GeneratedRegex(@"^[A-Z]{1,3}\s?\d+$")]
