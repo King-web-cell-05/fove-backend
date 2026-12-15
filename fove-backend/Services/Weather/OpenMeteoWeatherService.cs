@@ -42,13 +42,16 @@ public class OpenMeteoWeatherService(
             var forecast = await http.GetFromJsonAsync<Forecast>(
                 $"v1/forecast?latitude={lat}&longitude={lng}"
                 + "&current=temperature_2m,apparent_temperature,precipitation,weather_code,"
-                + "wind_speed_10m,wind_gusts_10m,visibility,is_day"
+                + "wind_speed_10m,wind_gusts_10m,visibility,is_day,relative_humidity_2m,"
+                + "cloud_cover,wind_direction_10m,uv_index"
                 + "&hourly=temperature_2m,precipitation_probability,weather_code"
-                + "&forecast_hours=13&timeformat=unixtime",
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
+                + "precipitation_probability_max,wind_gusts_10m_max,sunrise,sunset"
+                + "&forecast_hours=13&forecast_days=5&timezone=Africa%2FLagos&timeformat=unixtime",
                 Json,
                 cancellationToken);
 
-            if (forecast is not { Current: not null, Hourly: not null })
+            if (forecast is not { Current: not null, Hourly: not null, Daily: not null })
             {
                 throw new JsonException("The weather answer was incomplete.");
             }
@@ -73,24 +76,44 @@ public class OpenMeteoWeatherService(
     {
         var now = forecast.Current;
         var hourly = forecast.Hourly;
+        var daily = forecast.Daily;
+        var condition = ToCondition(now.WeatherCode);
+        var visibilityKm = now.Visibility / 1000;
+
+        HourForecast[] hours = [.. hourly.Time
+            .Select((time, index) => new HourForecast(
+                DateTimeOffset.FromUnixTimeSeconds(time),
+                ToCondition(hourly.WeatherCode[index]),
+                hourly.Temperature[index],
+                hourly.PrecipitationProbability[index]))
+            .Where(hour => hour.Time.ToUnixTimeSeconds() > now.Time)];
 
         return new WeatherResponse(
             DateTimeOffset.FromUnixTimeSeconds(now.Time),
-            ToCondition(now.WeatherCode),
+            condition,
             now.IsDay == 1,
             now.Temperature,
             now.ApparentTemperature,
             now.Precipitation,
             now.WindSpeed,
             now.WindGusts,
-            now.Visibility / 1000,
-            [.. hourly.Time
-                .Select((time, index) => new HourForecast(
-                    DateTimeOffset.FromUnixTimeSeconds(time),
-                    ToCondition(hourly.WeatherCode[index]),
-                    hourly.Temperature[index],
-                    hourly.PrecipitationProbability[index]))
-                .Where(hour => hour.Time.ToUnixTimeSeconds() > now.Time)]);
+            visibilityKm,
+            now.Humidity,
+            now.CloudCover,
+            now.WindDirection,
+            now.UvIndex,
+            DrivingRules.For(condition, visibilityKm, now.WindGusts, hours),
+            hours,
+            [.. daily.Time.Select((time, index) => new DayForecast(
+                DateTimeOffset.FromUnixTimeSeconds(time),
+                ToCondition(daily.WeatherCode[index]),
+                daily.High[index],
+                daily.Low[index],
+                daily.PrecipitationSum[index],
+                daily.PrecipitationProbabilityMax[index],
+                daily.Gusts[index],
+                DateTimeOffset.FromUnixTimeSeconds(daily.Sunrise[index]),
+                DateTimeOffset.FromUnixTimeSeconds(daily.Sunset[index])))]);
     }
 
     // WMO weather codes: https://open-meteo.com/en/docs
@@ -107,7 +130,7 @@ public class OpenMeteoWeatherService(
         _ => WeatherCondition.Cloudy
     };
 
-    private sealed record Forecast(Current Current, Hourly Hourly);
+    private sealed record Forecast(Current Current, Hourly Hourly, Daily Daily);
 
     private sealed record Current(
         long Time,
@@ -118,11 +141,26 @@ public class OpenMeteoWeatherService(
         [property: JsonPropertyName("wind_speed_10m")] double WindSpeed,
         [property: JsonPropertyName("wind_gusts_10m")] double WindGusts,
         double? Visibility,
-        int IsDay);
+        int IsDay,
+        [property: JsonPropertyName("relative_humidity_2m")] int Humidity,
+        int CloudCover,
+        [property: JsonPropertyName("wind_direction_10m")] int WindDirection,
+        double? UvIndex);
 
     private sealed record Hourly(
         long[] Time,
         [property: JsonPropertyName("temperature_2m")] double[] Temperature,
         int?[] PrecipitationProbability,
         int[] WeatherCode);
+
+    private sealed record Daily(
+        long[] Time,
+        int[] WeatherCode,
+        [property: JsonPropertyName("temperature_2m_max")] double[] High,
+        [property: JsonPropertyName("temperature_2m_min")] double[] Low,
+        double[] PrecipitationSum,
+        int?[] PrecipitationProbabilityMax,
+        [property: JsonPropertyName("wind_gusts_10m_max")] double[] Gusts,
+        long[] Sunrise,
+        long[] Sunset);
 }

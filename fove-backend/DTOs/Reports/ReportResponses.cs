@@ -36,3 +36,6 @@ public record PagedResponse<T>(
     int Page,
     int PageSize,
     int TotalCount);
+
+/// <param name="Waiting">Sent, but not verified or rejected yet.</param>
+public record ReportCounts(int Total, int Waiting, int Verified, int Resolved, int Rejected);

@@ -1,3 +1,4 @@
+using fove_backend.DTOs.Places;
 using fove_backend.DTOs.Weather;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Authorization;
@@ -21,7 +22,7 @@ public class WeatherController(IWeatherService weather) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Get(
-        [FromQuery] WeatherQuery query,
+        [FromQuery] LocationQuery query,
         CancellationToken cancellationToken)
     {
         var result = await weather.GetAsync(

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using fove_backend.Data;
 using fove_backend.Services.Email;
+using fove_backend.Services.Places;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,7 +26,11 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
     public TestClock Clock { get; } = new();
 
-    public FakeWeatherServer Weather { get; } = new();
+    public FakeServer Weather { get; } = new();
+
+    public FakeServer Places { get; } = new();
+
+    public FakeServer Photos { get; } = new();
 
     public int AuthRequestsPerMinute { get; init; } = 1000;
 
@@ -52,9 +57,13 @@ public class FoveApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IEmailService>();
             services.AddSingleton<IEmailService>(Email);
 
-            // The real weather client, but talking to a fake server
+            // The real clients, but talking to fake servers
             services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
                 .ConfigurePrimaryHttpMessageHandler(() => Weather);
+            services.AddHttpClient<PlaceSearchService>()
+                .ConfigurePrimaryHttpMessageHandler(() => Places);
+            services.AddHttpClient<PlacePhotoService>()
+                .ConfigurePrimaryHttpMessageHandler(() => Photos);
 
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
@@ -82,18 +91,31 @@ public class FoveApiFactory : WebApplicationFactory<Program>
     }
 }
 
-public class FakeWeatherServer : HttpMessageHandler
+public class FakeServer : HttpMessageHandler
 {
     public List<string> Requests { get; } = [];
 
     public Func<HttpResponseMessage> Respond { get; set; } =
         () => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError);
 
+    /// <summary>One answer per request, in order. The last one repeats.</summary>
+    public void Says(params string[] answers)
+    {
+        var queue = new Queue<string>(answers);
+        Respond = () => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                queue.Count > 1 ? queue.Dequeue() : queue.Peek(),
+                System.Text.Encoding.UTF8,
+                "application/json")
+        };
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        Requests.Add(request.RequestUri!.ToString());
+        Requests.Add(request.RequestUri!.AbsoluteUri);
         return Task.FromResult(Respond());
     }
 }

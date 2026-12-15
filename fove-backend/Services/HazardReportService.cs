@@ -71,6 +71,27 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
         return report.Id;
     }
 
+    public async Task<ReportCounts> CountOwnAsync(
+        string reporterId,
+        CancellationToken cancellationToken)
+    {
+        var counts = await db.HazardReports
+            .Where(report => report.ReporterId == reporterId)
+            .GroupBy(report => report.Hazard.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Status, group => group.Count, cancellationToken);
+
+        int Of(params HazardStatus[] statuses) =>
+            statuses.Sum(status => counts.GetValueOrDefault(status));
+
+        return new ReportCounts(
+            counts.Values.Sum(),
+            Of(HazardStatus.Submitted, HazardStatus.UnderReview, HazardStatus.FurtherInspection),
+            Of(HazardStatus.Verified, HazardStatus.InProgress),
+            Of(HazardStatus.Resolved),
+            Of(HazardStatus.Rejected));
+    }
+
     public async Task<PagedResponse<ReportSummary>> GetOwnAsync(
         ReportListQuery query,
         string reporterId,

@@ -56,6 +56,10 @@ This needs three things:
 | `POST /api/reports/{id}/photos` | 201, adds one photo. The request body is the image file itself |
 | `GET /api/reports/{id}/photos/{photoId}` | 200 with a JPEG from one of your own reports, or 404 |
 | `GET /api/hazards` | 200 with everyone's hazards in a map area. Needs `south`, `west`, `north`, `east`. Options: `categoryId`, `severity`, `stage` |
+| `GET /api/places/search?q=` | 200 with up to 6 places in Nigeria, or 503 |
+| `GET /api/places/name` | 200 with the road or area at `latitude`, `longitude`, or 503 |
+| `GET /api/places/photos` | 200 with photos of known places within 10 km, or 503 |
+| `GET /api/reports/counts` | 200 with the number of your own reports at each stage |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
@@ -89,7 +93,9 @@ Files are saved in `fove-backend/App_Data/photos`, which Git ignores. Set `Photo
 
 The map groups statuses into three stages: `Reported` (not checked yet), `Verified` (confirmed or being repaired) and `Resolved`. Open hazards are shown unless `stage` is given, and rejected ones never are. It returns the newest 500 in the area and only basic facts: titles, descriptions, photos and reporters stay private.
 
-Weather comes from Open-Meteo through this API. Locations are rounded to about 11 km and answers are cached for 15 minutes. The free plan needs no key, allows 10,000 calls a day, and is for non-commercial use only. The website must credit Open-Meteo.
+Weather comes from Open-Meteo through this API. Locations are rounded to about 11 km and answers are cached for 15 minutes. The free plan needs no key, allows 10,000 calls a day, and is for non-commercial use only. The website must credit Open-Meteo. The driving advice comes from fixed rules in `DrivingRules.cs`, not from AI.
+
+Place search uses Photon (OpenStreetMap data) and photos come from Wikipedia articles near the place. Neither needs a key. Each photo is returned with its author and licence, and the website must show them. Before real use, set `ExternalServices:UserAgent` to the app's name and a contact address: Wikimedia asks for this. Photon's public server is for light use, so host your own copy if searches grow.
 
 ## Tests
 

@@ -60,6 +60,13 @@ public class ReportsController(
         CancellationToken cancellationToken) =>
         Ok(await reports.GetOwnAsync(query, UserId, cancellationToken));
 
+    /// <summary>How many of the user's own reports are at each stage.</summary>
+    [HttpGet("counts")]
+    [ProducesResponseType<ReportCounts>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Counts(CancellationToken cancellationToken) =>
+        Ok(await reports.CountOwnAsync(UserId, cancellationToken));
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType<ReportDetails>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

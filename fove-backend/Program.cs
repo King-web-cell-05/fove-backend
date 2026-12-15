@@ -9,6 +9,7 @@ using fove_backend.Models;
 using fove_backend.Services;
 using fove_backend.Services.Email;
 using fove_backend.Services.Photos;
+using fove_backend.Services.Places;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -109,6 +110,22 @@ builder.Services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>(client 
     client.Timeout = TimeSpan.FromSeconds(8);
 });
 
+// Place names and photos (no API key needed). Both ask callers to identify
+// themselves, so set ExternalServices:UserAgent to include a contact address.
+builder.Services.AddHttpClient<PlaceSearchService>((services, client) =>
+    SetUpPlaceClient(services, client, "https://photon.komoot.io/"));
+builder.Services.AddHttpClient<PlacePhotoService>((services, client) =>
+    SetUpPlaceClient(services, client, "https://en.wikipedia.org/"));
+
+static void SetUpPlaceClient(IServiceProvider services, HttpClient client, string address)
+{
+    client.BaseAddress = new Uri(address);
+    client.Timeout = TimeSpan.FromSeconds(8);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        services.GetRequiredService<IConfiguration>()
+            .GetValue("ExternalServices:UserAgent", "road-hazard-map/1.0"));
+}
+
 builder.Services
     .AddHttpClient<IEmailService, BrevoEmailService>(client =>
     {
@@ -137,6 +154,7 @@ builder.Services.AddRateLimiter(options =>
     AddHourlyUserLimit(ReportsController.PhotoRateLimitPolicy, "RateLimiting:PhotosPerHour", 120);
 
     AddHourlyUserLimit(WeatherController.RateLimitPolicy, "RateLimiting:WeatherPerHour", 300);
+    AddHourlyUserLimit(PlacesController.RateLimitPolicy, "RateLimiting:PlacesPerHour", 900);
 
     void AddHourlyUserLimit(string policy, string setting, int defaultLimit) =>
         options.AddPolicy(policy, context =>

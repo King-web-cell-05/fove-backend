@@ -22,7 +22,33 @@ public record WeatherResponse(
     double WindKmh,
     double GustsKmh,
     double? VisibilityKm,
-    IReadOnlyList<HourForecast> Hours);
+    int Humidity,
+    int CloudCover,
+    int WindFromDegrees,
+    double? UvIndex,
+    DrivingAdvice Driving,
+    IReadOnlyList<HourForecast> Hours,
+    IReadOnlyList<DayForecast> Days);
+
+public enum DrivingLevel
+{
+    NoWarning,
+    Care,
+    Danger
+}
+
+public record DrivingAdvice(DrivingLevel Level, IReadOnlyList<string> Reasons);
+
+public record DayForecast(
+    DateTimeOffset Date,
+    WeatherCondition Condition,
+    double HighC,
+    double LowC,
+    double RainMm,
+    int? RainChance,
+    double GustsKmh,
+    DateTimeOffset Sunrise,
+    DateTimeOffset Sunset);
 
 public record HourForecast(
     DateTimeOffset Time,

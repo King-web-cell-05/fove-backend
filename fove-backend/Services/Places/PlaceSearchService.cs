@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Text.Json;
+using fove_backend.DTOs.Places;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace fove_backend.Services.Places;
+
+/// <summary>
+/// Place names from Photon, a free search over OpenStreetMap data. Photon only
+/// sees this server, never which user is searching.
+/// Every method returns null when the service cannot answer right now.
+/// </summary>
+public class PlaceSearchService(
+    HttpClient http,
+    IMemoryCache cache,
+    ILogger<PlaceSearchService> logger)
+{
+    private const int MaxResults = 6;
+    private static readonly TimeSpan CacheTime = TimeSpan.FromHours(1);
+
+    public async Task<IReadOnlyList<PlaceResult>?> SearchAsync(
+        string text,
+        CancellationToken cancellationToken)
+    {
+        var search = text.Trim().ToLowerInvariant();
+        var key = $"places:{search}";
+        if (cache.TryGetValue(key, out IReadOnlyList<PlaceResult>? cached))
+        {
+            return cached;
+        }
+
+        // The box also covers parts of the neighbouring countries, so ask for
+        // more than needed and keep only Nigeria.
+        var features = await FetchAsync(
+            $"api/?q={Uri.EscapeDataString(search)}&limit=15&lang=en&bbox=2.5,4,15,14",
+            cancellationToken);
+        if (features is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<PlaceResult> places = [.. features
+            .Where(feature => feature.Properties.Countrycode == "NG"
+                && !string.IsNullOrWhiteSpace(feature.Properties.Name))
+            .Select(feature => new PlaceResult(
+                feature.Properties.Name!,
+                Describe(feature.Properties, feature.Properties.Name!),
+                feature.Geometry.Coordinates[1],
+                feature.Geometry.Coordinates[0]))
+            // A long road is stored in many pieces with the same name
+            .DistinctBy(place => (place.Name, place.Detail))
+            .Take(MaxResults)];
+
+        cache.Set(key, places, CacheTime);
+        return places;
+    }
+
+    public async Task<PlaceName?> NameAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken)
+    {
+        // Four decimals is about 11 metres
+        var lat = latitude.ToString("F4", CultureInfo.InvariantCulture);
+        var lng = longitude.ToString("F4", CultureInfo.InvariantCulture);
+        var key = $"place-name:{lat},{lng}";
+        if (cache.TryGetValue(key, out PlaceName? cached))
+        {
+            return cached;
+        }
+
+        var features = await FetchAsync(
+            $"reverse?lat={lat}&lon={lng}&lang=en",
+            cancellationToken);
+        if (features is null)
+        {
+            return null;
+        }
+
+        var nearest = features.FirstOrDefault()?.Properties;
+        // The road matters more here than whichever shop stands beside it
+        var name = nearest is null
+            ? null
+            : nearest.OsmKey == "highway" && nearest.OsmValue != "bus_stop"
+                ? nearest.Name ?? nearest.Street
+                : nearest.Street ?? nearest.Locality ?? nearest.District
+                    ?? nearest.City ?? nearest.Name;
+
+        var result = new PlaceName(name, name is null ? null : Describe(nearest!, name));
+        cache.Set(key, result, CacheTime);
+        return result;
+    }
+
+    private static string Describe(Properties place, string name) =>
+        string.Join(", ", new[] { place.Street, place.District, place.City, place.State }
+            .Where(part => !string.IsNullOrWhiteSpace(part) && part != name)
+            .Distinct());
+
+    private async Task<Feature[]?> FetchAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answer = await http.GetFromJsonAsync<Answer>(
+                path,
+                PlaceJson.Options,
+                cancellationToken);
+            return answer?.Features ?? throw new JsonException("The place answer was incomplete.");
+        }
+        catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))
+        {
+            logger.LogWarning("Places could not be fetched: {Reason}.", exception.GetType().Name);
+            return null;
+        }
+    }
+
+    private sealed record Answer(Feature[]? Features);
+
+    private sealed record Feature(Properties Properties, Geometry Geometry);
+
+    // Longitude first, then latitude
+    private sealed record Geometry(double[] Coordinates);
+
+    private sealed record Properties(
+        string? Name,
+        string? Street,
+        string? Locality,
+        string? District,
+        string? City,
+        string? State,
+        string? Countrycode,
+        string? OsmKey,
+        string? OsmValue);
+}
+
+internal static class PlaceJson
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+    };
+
+    public static bool IsFailure(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or JsonException
+        || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+}
