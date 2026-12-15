@@ -44,10 +44,11 @@ public class OpenMeteoWeatherService(
                 + "&current=temperature_2m,apparent_temperature,precipitation,weather_code,"
                 + "wind_speed_10m,wind_gusts_10m,visibility,is_day,relative_humidity_2m,"
                 + "cloud_cover,wind_direction_10m,uv_index"
-                + "&hourly=temperature_2m,precipitation_probability,weather_code"
+                + "&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,"
+                + "weather_code,wind_speed_10m,wind_gusts_10m,visibility,relative_humidity_2m"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
                 + "precipitation_probability_max,wind_gusts_10m_max,sunrise,sunset"
-                + "&forecast_hours=13&forecast_days=5&timezone=Africa%2FLagos&timeformat=unixtime",
+                + "&forecast_hours=25&forecast_days=5&timezone=Africa%2FLagos&timeformat=unixtime",
                 Json,
                 cancellationToken);
 
@@ -85,7 +86,13 @@ public class OpenMeteoWeatherService(
                 DateTimeOffset.FromUnixTimeSeconds(time),
                 ToCondition(hourly.WeatherCode[index]),
                 hourly.Temperature[index],
-                hourly.PrecipitationProbability[index]))
+                hourly.ApparentTemperature[index],
+                hourly.PrecipitationProbability[index],
+                hourly.Precipitation[index],
+                hourly.WindSpeed[index],
+                hourly.WindGusts[index],
+                hourly.Visibility[index] / 1000,
+                hourly.Humidity[index]))
             .Where(hour => hour.Time.ToUnixTimeSeconds() > now.Time)];
 
         return new WeatherResponse(
@@ -150,8 +157,14 @@ public class OpenMeteoWeatherService(
     private sealed record Hourly(
         long[] Time,
         [property: JsonPropertyName("temperature_2m")] double[] Temperature,
+        double[] ApparentTemperature,
         int?[] PrecipitationProbability,
-        int[] WeatherCode);
+        double[] Precipitation,
+        int[] WeatherCode,
+        [property: JsonPropertyName("wind_speed_10m")] double[] WindSpeed,
+        [property: JsonPropertyName("wind_gusts_10m")] double[] WindGusts,
+        double?[] Visibility,
+        [property: JsonPropertyName("relative_humidity_2m")] int[] Humidity);
 
     private sealed record Daily(
         long[] Time,

@@ -9,6 +9,13 @@ public class PlaceSearchQuery
     public string Q { get; set; } = string.Empty;
 }
 
+public class NamedPhotoQuery : LocationQuery
+{
+    [Required]
+    [StringLength(100, MinimumLength = 2)]
+    public string Name { get; set; } = string.Empty;
+}
+
 /// <param name="Detail">Where it is, for example "Ikeja, Lagos".</param>
 public record PlaceResult(string Name, string Detail, double Latitude, double Longitude);
 
@@ -26,3 +33,12 @@ public record PlacePhoto(
     string? LicenseUrl,
     double Latitude,
     double Longitude);
+
+/// <summary>A photo whose title contains the name that was asked for.</summary>
+public record NamedPhoto(
+    string Title,
+    string ImageUrl,
+    string SourceUrl,
+    string Author,
+    string License,
+    string? LicenseUrl);

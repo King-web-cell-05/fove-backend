@@ -14,7 +14,10 @@ public sealed class WeatherTests : IDisposable
             "wind_gusts_10m": 20.5, "visibility": 4200.0, "is_day": 0,
             "relative_humidity_2m": 85, "cloud_cover": 40, "wind_direction_10m": 222, "uv_index": 0.5 },
           "hourly": { "time": [0, 3600, 7200], "temperature_2m": [30.0, 28.8, 28.7],
-            "precipitation_probability": [10, 80, null], "weather_code": [0, 65, 45] },
+            "precipitation_probability": [10, 80, null], "weather_code": [0, 65, 45],
+            "apparent_temperature": [34.0, 33.0, 32.0], "precipitation": [0, 8.5, 0.1],
+            "wind_speed_10m": [5, 6, 7], "wind_gusts_10m": [10, 45, 12],
+            "visibility": [20000.0, 3000.0, null], "relative_humidity_2m": [80, 90, 95] },
           "daily": { "time": [0], "weather_code": [61], "temperature_2m_max": [33.0],
             "temperature_2m_min": [26.2], "precipitation_sum": [4.5],
             "precipitation_probability_max": [73], "wind_gusts_10m_max": [31.0],
@@ -54,6 +57,8 @@ public sealed class WeatherTests : IDisposable
         Assert.Equal(2, hours.GetArrayLength());
         Assert.Equal("HeavyRain", hours[0].GetProperty("condition").GetString());
         Assert.Equal(80, hours[0].GetProperty("rainChance").GetInt32());
+        Assert.Equal(8.5, hours[0].GetProperty("rainMm").GetDouble());
+        Assert.Equal(3.0, hours[0].GetProperty("visibilityKm").GetDouble());
         Assert.Equal(JsonValueKind.Null, hours[1].GetProperty("rainChance").ValueKind);
 
         var day = Assert.Single(weather.GetProperty("days").EnumerateArray());

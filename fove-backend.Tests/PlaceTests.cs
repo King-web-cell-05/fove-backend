@@ -117,6 +117,56 @@ public sealed class PlaceTests : IDisposable
     }
 
     [Fact]
+    public async Task Named_photos_must_be_near_and_a_busy_search_is_tried_again()
+    {
+        static object File(int index, string name, double? lat = null) => new
+        {
+            title = $"File:{name}",
+            index,
+            coordinates = lat is null ? null : new[] { new { lat, lon = 3.4 } },
+            imageinfo = new[]
+            {
+                new
+                {
+                    thumburl = "https://upload.wikimedia.org/x.jpg",
+                    descriptionurl = "https://commons.wikimedia.org/wiki/x",
+                    extmetadata = new { LicenseShortName = new { value = "CC0" } }
+                }
+            }
+        };
+        _api.NamedPhotos.Says(
+            """{"error":{"info":"Search is currently too busy."}}""",
+            JsonSerializer.Serialize(new
+            {
+                query = new
+                {
+                    pages = new[]
+                    {
+                        File(3, "Allen Avenue 02.jpg"),
+                        File(1, "Allen Avenue 01.jpg"),
+                        File(2, "Allen Avenue in Kano.jpg", 12.0),
+                        File(4, "Allen Avenue market.jpg", 6.6),
+                        File(5, "Allen Avenue map.jpg")
+                    }
+                }
+            }));
+        var client = await _api.SignedIn();
+
+        var photos = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/places/photos/named?name=Allen%20%22Avenue&{Here}");
+
+        Assert.Equal(
+            ["Allen Avenue 01", "Allen Avenue market"],
+            photos.EnumerateArray().Select(photo => photo.GetProperty("title").GetString()));
+        Assert.Equal(2, _api.NamedPhotos.Requests.Count);
+        Assert.Contains("intitle%3A%22Allen%20Avenue%22", _api.NamedPhotos.Requests[1]);
+
+        // Road numbers are never written on photos, so they are not looked up
+        await client.GetAsync($"/api/places/photos/named?name=A122&{Here}");
+        Assert.Equal(2, _api.NamedPhotos.Requests.Count);
+    }
+
+    [Fact]
     public async Task A_place_without_articles_has_no_photos()
     {
         _api.Photos.Says("""{"batchcomplete":true}""");
@@ -129,6 +179,7 @@ public sealed class PlaceTests : IDisposable
     [InlineData("search?q=lagos")]
     [InlineData("name?" + Here)]
     [InlineData("photos?" + Here)]
+    [InlineData("photos/named?name=Allen%20Avenue&" + Here)]
     public async Task Signed_out_users_get_401_and_broken_services_give_503(string path)
     {
         Assert.Equal(
@@ -142,6 +193,7 @@ public sealed class PlaceTests : IDisposable
 
         _api.Places.Says("nonsense");
         _api.Photos.Says("nonsense");
+        _api.NamedPhotos.Says("nonsense");
         Assert.Equal(
             HttpStatusCode.ServiceUnavailable,
             (await client.GetAsync($"/api/places/{path}")).StatusCode);
@@ -152,6 +204,7 @@ public sealed class PlaceTests : IDisposable
     [InlineData("search")]
     [InlineData("name?latitude=51&longitude=0")]
     [InlineData("photos?latitude=6")]
+    [InlineData("photos/named?" + Here)]
     public async Task Invalid_questions_are_rejected(string path)
     {
         var client = await _api.SignedIn();
@@ -196,7 +249,7 @@ public sealed class PlaceTests : IDisposable
             now,
             visibility,
             gusts,
-            [new HourForecast(DateTimeOffset.UnixEpoch, next, 28, 50)]);
+            [new HourForecast(DateTimeOffset.UnixEpoch, next, 28, 30, 50, 0, 5, 10, 20, 80)]);
         Assert.Equal(level, advice.Level);
         Assert.Equal(reasons, advice.Reasons.Count);
     }

@@ -91,6 +91,33 @@ public class PlaceSearchService(
         return result;
     }
 
+    /// <summary>The town or area around a spot, or null when unknown.</summary>
+    public async Task<string?> TownAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken)
+    {
+        // Two decimals is about 1 km
+        var lat = latitude.ToString("F2", CultureInfo.InvariantCulture);
+        var lng = longitude.ToString("F2", CultureInfo.InvariantCulture);
+        var key = $"town:{lat},{lng}";
+        if (cache.TryGetValue(key, out string? cached))
+        {
+            return cached;
+        }
+
+        var features = await FetchAsync($"reverse?lat={lat}&lon={lng}&lang=en", cancellationToken);
+        if (features is null)
+        {
+            return null;
+        }
+
+        var place = features.FirstOrDefault()?.Properties;
+        var town = place?.City ?? place?.District ?? place?.Locality ?? place?.County;
+        cache.Set(key, town, CacheTime);
+        return town;
+    }
+
     private static string Describe(Properties place, string name) =>
         string.Join(", ", new[] { place.Street, place.District, place.City, place.State }
             .Where(part => !string.IsNullOrWhiteSpace(part) && part != name)
@@ -126,6 +153,7 @@ public class PlaceSearchService(
         string? Locality,
         string? District,
         string? City,
+        string? County,
         string? State,
         string? Countrycode,
         string? OsmKey,

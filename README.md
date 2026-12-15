@@ -60,6 +60,8 @@ This needs three things:
 | `GET /api/places/name` | 200 with the road or area at `latitude`, `longitude`, or 503 |
 | `GET /api/places/photos` | 200 with photos of known places within 10 km, or 503 |
 | `GET /api/reports/counts` | 200 with the number of your own reports at each stage |
+| `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
+| `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
@@ -96,6 +98,16 @@ The map groups statuses into three stages: `Reported` (not checked yet), `Verifi
 Weather comes from Open-Meteo through this API. Locations are rounded to about 11 km and answers are cached for 15 minutes. The free plan needs no key, allows 10,000 calls a day, and is for non-commercial use only. The website must credit Open-Meteo. The driving advice comes from fixed rules in `DrivingRules.cs`, not from AI.
 
 Place search uses Photon (OpenStreetMap data) and photos come from Wikipedia articles near the place. Neither needs a key. Each photo is returned with its author and licence, and the website must show them. Before real use, set `ExternalServices:UserAgent` to the app's name and a contact address: Wikimedia asks for this. Photon's public server is for light use, so host your own copy if searches grow.
+
+Photos of one road or place itself come from Wikimedia Commons, matched by title. Photos with a position more than 60 km away are dropped, but most have no position, so a road with a common name can still show the wrong town. No free service had street photos of Nigeria when this was written (Panoramax and KartaView were empty), so the website links to Google Street View instead.
+
+## Trips
+
+`mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved. The answer has the time, distance, main roads, steps, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
+
+Times do not include live traffic. There is no public bus timetable data for Nigeria, so a bus trip is the car route, without waiting or stops.
+
+Routes come from the public Valhalla server, which is shared and meant for light use. The API asks one question a second and remembers answers for 30 minutes. Before publishing the app, tell the Valhalla maintainers about it as their README asks, and set `ExternalServices:ClientId`. For real traffic, host your own server and set `ExternalServices:RoutingUrl`.
 
 ## Tests
 

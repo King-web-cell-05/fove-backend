@@ -18,7 +18,8 @@ public class HazardMapService(AppDbContext db)
     public async Task<MapResponse> FindAsync(
         MapQuery query,
         string userId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int max = MaxHazards)
     {
         // Rejected reports are in none of these groups, so they never appear.
         HazardStatus[] statuses = query.Stage switch
@@ -47,7 +48,7 @@ public class HazardMapService(AppDbContext db)
         // Ask for one extra, which shows whether anything was left out.
         var found = await hazards
             .OrderByDescending(hazard => hazard.Id)
-            .Take(MaxHazards + 1)
+            .Take(max + 1)
             .Select(hazard => new
             {
                 hazard.Id,
@@ -67,7 +68,7 @@ public class HazardMapService(AppDbContext db)
             .ToListAsync(cancellationToken);
 
         return new MapResponse(
-            [.. found.Take(MaxHazards).Select(hazard => new MapHazard(
+            [.. found.Take(max).Select(hazard => new MapHazard(
                 hazard.Id,
                 hazard.Category,
                 hazard.Severity,
@@ -77,7 +78,7 @@ public class HazardMapService(AppDbContext db)
                 hazard.Longitude,
                 hazard.CreatedAt,
                 hazard.OwnReportId))],
-            Truncated: found.Count > MaxHazards);
+            Truncated: found.Count > max);
     }
 
     private static HazardStage StageOf(HazardStatus status) =>

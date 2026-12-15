@@ -54,4 +54,10 @@ public record HourForecast(
     DateTimeOffset Time,
     WeatherCondition Condition,
     double TemperatureC,
-    int? RainChance);
+    double FeelsLikeC,
+    int? RainChance,
+    double RainMm,
+    double WindKmh,
+    double GustsKmh,
+    double? VisibilityKm,
+    int Humidity);

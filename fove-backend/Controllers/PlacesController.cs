@@ -14,7 +14,10 @@ namespace fove_backend.Controllers;
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-public class PlacesController(PlaceSearchService places, PlacePhotoService photos) : ControllerBase
+public class PlacesController(
+    PlaceSearchService places,
+    PlacePhotoService photos,
+    NamedPhotoService namedPhotos) : ControllerBase
 {
     public const string RateLimitPolicy = "places";
 
@@ -46,6 +49,20 @@ public class PlacesController(PlaceSearchService places, PlacePhotoService photo
         CancellationToken cancellationToken) =>
         OkOrUnavailable(
             await photos.NearAsync(
+                query.Latitude!.Value,
+                query.Longitude!.Value,
+                cancellationToken),
+            "Photos are not available right now.");
+
+    /// <summary>Photos of one road or place itself, rather than of what is around it.</summary>
+    [HttpGet("photos/named")]
+    [ProducesResponseType<IReadOnlyList<NamedPhoto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> NamedPhotos(
+        [FromQuery] NamedPhotoQuery query,
+        CancellationToken cancellationToken) =>
+        OkOrUnavailable(
+            await namedPhotos.FindAsync(
+                query.Name,
                 query.Latitude!.Value,
                 query.Longitude!.Value,
                 cancellationToken),

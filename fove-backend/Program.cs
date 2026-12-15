@@ -10,6 +10,7 @@ using fove_backend.Services;
 using fove_backend.Services.Email;
 using fove_backend.Services.Photos;
 using fove_backend.Services.Places;
+using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -116,6 +117,23 @@ builder.Services.AddHttpClient<PlaceSearchService>((services, client) =>
     SetUpPlaceClient(services, client, "https://photon.komoot.io/"));
 builder.Services.AddHttpClient<PlacePhotoService>((services, client) =>
     SetUpPlaceClient(services, client, "https://en.wikipedia.org/"));
+builder.Services.AddHttpClient<NamedPhotoService>((services, client) =>
+    SetUpPlaceClient(services, client, "https://commons.wikimedia.org/"));
+
+// Routes (no API key needed). The public server asks apps to identify themselves.
+builder.Services.AddScoped<TripService>();
+builder.Services.AddHttpClient<RouteService>((services, client) =>
+{
+    var settings = services.GetRequiredService<IConfiguration>();
+    SetUpPlaceClient(
+        services,
+        client,
+        settings.GetValue("ExternalServices:RoutingUrl", "https://valhalla1.openstreetmap.de/"));
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add(
+        "X-Client-Id",
+        settings.GetValue("ExternalServices:ClientId", "road-hazard-map"));
+});
 
 static void SetUpPlaceClient(IServiceProvider services, HttpClient client, string address)
 {
@@ -155,6 +173,7 @@ builder.Services.AddRateLimiter(options =>
 
     AddHourlyUserLimit(WeatherController.RateLimitPolicy, "RateLimiting:WeatherPerHour", 300);
     AddHourlyUserLimit(PlacesController.RateLimitPolicy, "RateLimiting:PlacesPerHour", 900);
+    AddHourlyUserLimit(TripsController.RateLimitPolicy, "RateLimiting:TripsPerHour", 300);
 
     void AddHourlyUserLimit(string policy, string setting, int defaultLimit) =>
         options.AddPolicy(policy, context =>

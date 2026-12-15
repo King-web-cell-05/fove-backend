@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using fove_backend.Data;
 using fove_backend.Services.Email;
 using fove_backend.Services.Places;
+using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -31,6 +32,10 @@ public class FoveApiFactory : WebApplicationFactory<Program>
     public FakeServer Places { get; } = new();
 
     public FakeServer Photos { get; } = new();
+
+    public FakeServer NamedPhotos { get; } = new();
+
+    public FakeServer Routes { get; } = new();
 
     public int AuthRequestsPerMinute { get; init; } = 1000;
 
@@ -64,6 +69,10 @@ public class FoveApiFactory : WebApplicationFactory<Program>
                 .ConfigurePrimaryHttpMessageHandler(() => Places);
             services.AddHttpClient<PlacePhotoService>()
                 .ConfigurePrimaryHttpMessageHandler(() => Photos);
+            services.AddHttpClient<NamedPhotoService>()
+                .ConfigurePrimaryHttpMessageHandler(() => NamedPhotos);
+            services.AddHttpClient<RouteService>()
+                .ConfigurePrimaryHttpMessageHandler(() => Routes);
 
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
