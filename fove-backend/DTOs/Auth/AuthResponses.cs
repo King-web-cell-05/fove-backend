@@ -5,3 +5,8 @@ public record RegisterResponse(string Email, bool EmailSent, int RetryAfterSecon
 public record ResendVerificationResponse(int RetryAfterSeconds);
 
 public record MessageResponse(string Message);
+
+public record CurrentUserResponse(
+    string FullName,
+    string Email,
+    IReadOnlyList<string> Roles);

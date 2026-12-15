@@ -1,6 +1,7 @@
 using fove_backend.DTOs.Auth;
 using fove_backend.Models;
 using fove_backend.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,7 +14,9 @@ namespace fove_backend.Controllers;
 public class AuthController(
     RegistrationService registration,
     EmailVerificationService verification,
-    UserManager<ApplicationUser> userManager) : ControllerBase
+    LoginService loginService,
+    UserManager<ApplicationUser> userManager,
+    SignInManager<ApplicationUser> signInManager) : ControllerBase
 {
     public const string RateLimitPolicy = "auth";
 
@@ -106,6 +109,60 @@ public class AuthController(
                 statusCode: StatusCodes.Status503ServiceUnavailable)
         };
     }
+
+    [HttpPost("login")]
+    [ProducesResponseType<CurrentUserResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Login(LoginRequest request)
+    {
+        var result = await loginService.LoginAsync(request);
+
+        return result.Status switch
+        {
+            LoginStatus.SignedIn => Ok(await ToResponseAsync(result.User!)),
+            LoginStatus.LockedOut => Problem(
+                detail: "Too many failed attempts. Please wait 5 minutes and try again.",
+                statusCode: StatusCodes.Status429TooManyRequests),
+            LoginStatus.Suspended => Problem(
+                detail: "This account is suspended. Contact an administrator for help.",
+                statusCode: StatusCodes.Status403Forbidden),
+            LoginStatus.EmailNotVerified => Problem(
+                detail: "Verify your email address before signing in.",
+                statusCode: StatusCodes.Status403Forbidden,
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = "emailNotVerified"
+                }),
+            _ => Problem(
+                detail: "Incorrect email or password.",
+                statusCode: StatusCodes.Status401Unauthorized)
+        };
+    }
+
+    [HttpPost("logout")]
+    [DisableRateLimiting]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout()
+    {
+        await signInManager.SignOutAsync();
+        return NoContent();
+    }
+
+    [HttpGet("me")]
+    [Authorize]
+    [DisableRateLimiting]
+    [ProducesResponseType<CurrentUserResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Me()
+    {
+        var user = await userManager.GetUserAsync(User);
+        return user is null ? Unauthorized() : Ok(await ToResponseAsync(user));
+    }
+
+    private async Task<CurrentUserResponse> ToResponseAsync(ApplicationUser user) =>
+        new(user.FullName, user.Email!, [.. await userManager.GetRolesAsync(user)]);
 
     private ObjectResult TooSoon(int retryAfterSeconds)
     {

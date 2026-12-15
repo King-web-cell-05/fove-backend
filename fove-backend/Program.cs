@@ -35,9 +35,44 @@ builder.Services
         options.Password.RequireUppercase = true;
         options.Password.RequireLowercase = true;
         options.Password.RequireNonAlphanumeric = true;
+
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     })
     .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager<FoveSignInManager>()
     .AddDefaultTokenProviders();
+
+// Session cookie
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "fove.session";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+
+    options.ExpireTimeSpan = TimeSpan.FromDays(7);
+    options.SlidingExpiration = true;
+
+    // This is an API: answer with a status code instead of redirecting to a page
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
+
+// Recheck each session against the database every minute, so suspending a user
+// or changing a password ends existing sessions quickly
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.FromMinutes(1));
 
 // Registration and email verification
 builder.Services
@@ -53,6 +88,7 @@ builder.Services
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<RegistrationService>();
+builder.Services.AddScoped<LoginService>();
 
 builder.Services
     .AddHttpClient<IEmailService, BrevoEmailService>(client =>

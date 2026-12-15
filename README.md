@@ -28,12 +28,19 @@ The API runs at http://localhost:5282. The frontend reads that address from `NEX
 | `POST /api/auth/register` | 201, creates an unverified account and emails a code |
 | `POST /api/auth/verify-email` | 200, confirms the email |
 | `POST /api/auth/resend-verification` | 202, emails a new code |
+| `POST /api/auth/login` | 200, sets the `fove.session` cookie |
+| `POST /api/auth/logout` | 204, removes the cookie |
+| `GET /api/auth/me` | 200 with the signed-in user, or 401 |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
 
 ## Verification rules
 
 Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code can be requested after 60 seconds, at most 5 times an hour. Each IP address can make 10 auth requests a minute.
+
+## Sessions
+
+Sessions use an HTTP-only cookie and end after 7 days without activity. Without "Remember me" the cookie is removed when the browser closes. Five wrong passwords lock sign-in for 5 minutes. Suspending an account or changing its security stamp ends existing sessions within a minute.
 
 ## Tests
 
