@@ -9,6 +9,9 @@ namespace fove_backend.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options)
     : IdentityDbContext<ApplicationUser>(options)
 {
+    public DbSet<EmailVerificationCode> EmailVerificationCodes =>
+        Set<EmailVerificationCode>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -33,5 +36,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<IdentityUserLogin<string>>().ToTable("UserLogins");
         builder.Entity<IdentityUserToken<string>>().ToTable("UserTokens");
         builder.Entity<IdentityRoleClaim<string>>().ToTable("RoleClaims");
+
+        // Email verification code configuration
+        builder.Entity<EmailVerificationCode>(entity =>
+        {
+            entity.ToTable("EmailVerificationCodes");
+
+            entity.HasKey(code => code.Id);
+
+            entity.Property(code => code.UserId)
+                .IsRequired();
+
+            entity.Property(code => code.CodeHash)
+                .HasMaxLength(128)
+                .IsRequired();
+
+            entity.HasIndex(code => code.UserId);
+
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(code => code.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
