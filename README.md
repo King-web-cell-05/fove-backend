@@ -65,6 +65,8 @@ This needs three things:
 | `GET /api/admin/hazards/{id}` | Admins only. 200 with every report, photo and status change of one hazard |
 | `POST /api/admin/hazards/{id}/review` | Admins only. 200 after a status change or correction, or 409 if it is not allowed or someone else was first |
 | `GET /api/admin/hazards/{id}/photos/{photoId}` | Admins only. 200 with a JPEG |
+| `GET /api/admin/users` | Admins only. 200 with accounts, newest first. Options: `verified` (`true` or `false`), `search` (name or email), `page`, `pageSize` |
+| `GET /api/admin/users/counts` | Admins only. 200 with the number of verified and unverified accounts |
 | `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
 | `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |

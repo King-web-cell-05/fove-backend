@@ -57,7 +57,9 @@ public class FoveApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            services.AddDbContext<AppDbContext>(options => options
+                .UseSqlite(_connection)
+                .ReplaceService<IModelCustomizer, SqliteDates>());
 
             services.RemoveAll<IEmailService>();
             services.AddSingleton<IEmailService>(Email);

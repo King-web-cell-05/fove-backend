@@ -82,6 +82,63 @@ public sealed class AdminTests : IDisposable
     }
 
     [Fact]
+    public async Task Only_admins_can_see_users()
+    {
+        var user = await _api.SignedIn();
+        foreach (var address in new[] { "/api/admin/users", "/api/admin/users/counts" })
+        {
+            Assert.Equal(
+                HttpStatusCode.Unauthorized,
+                (await _api.HttpsClient().GetAsync(address)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync(address)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Admins_see_verified_and_unverified_users()
+    {
+        var ada = await _api.SignedIn();
+        await Submit(ada);
+        await _api.SignedIn("new@example.com");
+        await _api.QueryAsync(db => db.Users
+            .Where(user => user.Email == "new@example.com")
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(user => user.EmailConfirmed, false)
+                .SetProperty(user => user.FullName, "Bola Ade")));
+        var admin = await Admin();
+
+        async Task<string[]> Emails(string query)
+        {
+            var page = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/users{query}");
+            return [.. page.GetProperty("items").EnumerateArray()
+                .Select(user => user.GetProperty("email").GetString()!)];
+        }
+
+        // Newest first
+        Assert.Equal([AdminEmail, "new@example.com", "ada@example.com"], await Emails(""));
+        Assert.Equal(["new@example.com"], await Emails("?verified=false"));
+        Assert.Equal([AdminEmail, "ada@example.com"], await Emails("?verified=true"));
+        Assert.Equal(["new@example.com"], await Emails("?search=bola"));
+        Assert.Equal(["ada@example.com"], await Emails("?search=ADA@"));
+        Assert.Empty(await Emails("?search=%25"));
+        Assert.Equal(["new@example.com"], await Emails("?page=2&pageSize=1"));
+
+        var counts = await admin.GetFromJsonAsync<JsonElement>("/api/admin/users/counts");
+        Assert.Equal(3, counts.GetProperty("total").GetInt32());
+        Assert.Equal(1, counts.GetProperty("unverified").GetInt32());
+
+        var response = await admin.GetAsync("/api/admin/users");
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("password", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("stamp", text, StringComparison.OrdinalIgnoreCase);
+        var items = JsonDocument.Parse(text).RootElement.GetProperty("items");
+        Assert.True(items[0].GetProperty("isAdmin").GetBoolean());
+        Assert.False(items[2].GetProperty("isAdmin").GetBoolean());
+        Assert.Equal(1, items[2].GetProperty("reportCount").GetInt32());
+    }
+
+    [Fact]
     public async Task Inspectors_are_not_admins()
     {
         var client = await _api.SignedIn();

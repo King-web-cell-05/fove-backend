@@ -103,6 +103,7 @@ builder.Services.AddSingleton<PhotoProcessor>();
 builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
 builder.Services.AddScoped<HazardMapService>();
 builder.Services.AddScoped<HazardReviewService>();
+builder.Services.AddScoped<UserListService>();
 
 // Weather (no API key needed)
 builder.Services.AddMemoryCache();
