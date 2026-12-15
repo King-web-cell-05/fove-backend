@@ -1,0 +1,122 @@
+using fove_backend.DTOs.Auth;
+using fove_backend.Models;
+using fove_backend.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace fove_backend.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+[EnableRateLimiting(RateLimitPolicy)]
+public class AuthController(
+    RegistrationService registration,
+    EmailVerificationService verification,
+    UserManager<ApplicationUser> userManager) : ControllerBase
+{
+    public const string RateLimitPolicy = "auth";
+
+    [HttpPost("register")]
+    [ProducesResponseType<RegisterResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Register(
+        RegisterRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await registration.RegisterAsync(request, cancellationToken);
+
+        switch (result.Status)
+        {
+            case RegistrationStatus.Registered:
+                return StatusCode(
+                    StatusCodes.Status201Created,
+                    new RegisterResponse(
+                        request.Email.Trim(),
+                        result.EmailSent,
+                        result.RetryAfterSeconds));
+
+            case RegistrationStatus.EmailTaken:
+                return Problem(
+                    detail: "An account with this email already exists.",
+                    statusCode: StatusCodes.Status409Conflict);
+
+            case RegistrationStatus.TooSoon:
+                return TooSoon(result.RetryAfterSeconds);
+
+            default:
+                foreach (var error in result.Errors ?? [])
+                {
+                    var field = error.Code.StartsWith("Password", StringComparison.Ordinal)
+                        ? nameof(request.Password)
+                        : nameof(request.Email);
+                    ModelState.AddModelError(field, error.Description);
+                }
+                return ValidationProblem(ModelState);
+        }
+    }
+
+    [HttpPost("verify-email")]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> VerifyEmail(
+        VerifyEmailRequest request,
+        CancellationToken cancellationToken)
+    {
+        var verified = await verification.VerifyAsync(
+            request.Email.Trim(),
+            request.Code,
+            cancellationToken);
+
+        return verified
+            ? Ok(new MessageResponse("Your email is verified. You can now sign in."))
+            : Problem(
+                detail: "That code is incorrect or has expired. Check it, or request a new one.",
+                statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    [HttpPost("resend-verification")]
+    [ProducesResponseType<ResendVerificationResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ResendVerification(
+        ResendVerificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByEmailAsync(request.Email.Trim());
+
+        // Unknown and already verified emails get the normal answer, but no email.
+        if (user is null || user.EmailConfirmed || user.IsSuspended)
+        {
+            return Accepted(
+                new ResendVerificationResponse(verification.ResendCooldownSeconds));
+        }
+
+        var result = await verification.SendCodeAsync(user, cancellationToken);
+
+        return result.Status switch
+        {
+            SendCodeStatus.Sent =>
+                Accepted(new ResendVerificationResponse(result.RetryAfterSeconds)),
+            SendCodeStatus.TooSoon => TooSoon(result.RetryAfterSeconds),
+            _ => Problem(
+                detail: "We couldn't send the email. Please try again in a moment.",
+                statusCode: StatusCodes.Status503ServiceUnavailable)
+        };
+    }
+
+    private ObjectResult TooSoon(int retryAfterSeconds)
+    {
+        Response.Headers.RetryAfter = retryAfterSeconds.ToString();
+
+        return Problem(
+            detail: "A code was sent recently. Please wait before requesting another.",
+            statusCode: StatusCodes.Status429TooManyRequests,
+            extensions: new Dictionary<string, object?>
+            {
+                ["retryAfterSeconds"] = retryAfterSeconds
+            });
+    }
+}

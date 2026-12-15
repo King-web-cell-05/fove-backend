@@ -16,9 +16,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     {
         base.OnModelCreating(builder);
 
-        // Enables PostGIS for location data
-        builder.HasPostgresExtension("postgis");
-
         // Application user configuration
         builder.Entity<ApplicationUser>(entity =>
         {
@@ -30,7 +27,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         // Identity table names
-        builder.Entity<IdentityRole>().ToTable("Roles");
+        builder.Entity<IdentityRole>(entity =>
+        {
+            entity.ToTable("Roles");
+
+            // Ids and stamps must stay fixed, otherwise every new migration
+            // would try to replace these rows.
+            entity.HasData(
+                CreateRole("3f0c2a51-6f0e-4a53-9d55-0b6f5b1d7a01", AppRoles.Admin),
+                CreateRole("3f0c2a51-6f0e-4a53-9d55-0b6f5b1d7a02", AppRoles.Inspector),
+                CreateRole("3f0c2a51-6f0e-4a53-9d55-0b6f5b1d7a03", AppRoles.User));
+        });
         builder.Entity<IdentityUserRole<string>>().ToTable("UserRoles");
         builder.Entity<IdentityUserClaim<string>>().ToTable("UserClaims");
         builder.Entity<IdentityUserLogin<string>>().ToTable("UserLogins");
@@ -59,4 +66,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }
+
+    private static IdentityRole CreateRole(string id, string name) => new()
+    {
+        Id = id,
+        Name = name,
+        NormalizedName = name.ToUpperInvariant(),
+        ConcurrencyStamp = id
+    };
 }
