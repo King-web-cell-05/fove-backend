@@ -9,7 +9,7 @@
 ![Entity Framework Core 10](https://img.shields.io/badge/EF_Core-10-0b2a1d)
 ![xUnit](https://img.shields.io/badge/tests-xUnit-0b2a1d)
 
-[Setup](#setup) · [Endpoints](#endpoints) · [Admins](#admins) · [Hazard reports](#hazard-reports) · [Trips](#trips) · [Tests](#tests) · [Website](https://github.com/King-web-cell-05/fove-frontend)
+[Setup](#setup) · [Endpoints](#endpoints) · [Security](#security-rules) · [Admins](#admins) · [Hazard reports](#hazard-reports) · [Trips](#trips) · [Tests](#tests) · [Website](https://github.com/King-web-cell-05/fove-frontend)
 
 </div>
 
@@ -109,6 +109,16 @@ Errors use the standard problem details JSON. `detail` is safe to show to users.
 Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code can be requested after 60 seconds, at most 5 times an hour. Each IP address can make 10 auth requests a minute.
 
 Password reset codes follow the same rules, but have 8 digits and last 10 minutes. A reset signs the account out everywhere, opens a locked sign-in and sends a notice by email.
+
+Registering, and signing in before the email is verified, return an `ownerToken`. Verifying needs it together with the code. Otherwise someone could register a stranger's email again with their own password, and the stranger would confirm it. Registering again makes older tokens useless.
+
+## Security rules
+
+- Every endpoint needs a signed-in user unless it is marked `[AllowAnonymous]`. A test lists the open ones and fails when another is added.
+- Answers are sent with `Cache-Control: no-store`.
+- Emails to unverified addresses never contain text that a user typed.
+- Migrations switch on row level security for every table, so a host such as Supabase cannot open them to the internet by itself. Do the same for each new table.
+- For real use, connect with a database user that is not a superuser, and set `AllowedHosts` and `Cors:Origins` to the real addresses. Behind a proxy, set up forwarded headers first, or all visitors share one sign-in limit.
 
 ## Sessions
 

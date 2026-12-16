@@ -58,7 +58,7 @@ public class OpenMeteoWeatherService(
             }
 
             var weather = ToResponse(forecast);
-            cache.Set(key, weather, CacheTime);
+            cache.Keep(key, weather, CacheTime);
             return weather;
         }
         catch (Exception exception) when (

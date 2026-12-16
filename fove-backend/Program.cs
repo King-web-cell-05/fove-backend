@@ -12,6 +12,7 @@ using fove_backend.Services.Photos;
 using fove_backend.Services.Places;
 using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -76,6 +77,10 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
+// Every endpoint needs a signed-in user, unless it says [AllowAnonymous].
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
 // Recheck each session against the database every minute.
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.FromMinutes(1));
@@ -109,7 +114,8 @@ builder.Services.AddScoped<UserListService>();
 builder.Services.AddScoped<UserSuspensionService>();
 
 // Weather
-builder.Services.AddMemoryCache();
+// People choose what is cached, so it must not be able to fill the memory.
+builder.Services.AddMemoryCache(options => options.SizeLimit = 10_000);
 
 builder.Services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>(client =>
 {
@@ -204,6 +210,11 @@ builder.Services.AddRateLimiter(options =>
         HazardsController.ConfirmRateLimitPolicy,
         "RateLimiting:ConfirmationsPerHour",
         120);
+
+    AddHourlyUserLimit(
+        HazardsController.ReadRateLimitPolicy,
+        "RateLimiting:HazardReadsPerHour",
+        2000);
 
     AddHourlyUserLimit(
         WeatherController.RateLimitPolicy,
@@ -323,8 +334,27 @@ if (app.Environment.IsDevelopment())
 // Local development runs over HTTP.
 if (!app.Environment.IsDevelopment())
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
+
+// Answers hold personal details, so nothing may be kept unless an endpoint allows it.
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers.XContentTypeOptions = "nosniff";
+        headers.XFrameOptions = "DENY";
+        if (headers.CacheControl.Count == 0)
+        {
+            headers.CacheControl = "no-store";
+        }
+
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 
 app.UseCors(FrontendCorsPolicy);
 

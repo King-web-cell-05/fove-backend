@@ -69,7 +69,7 @@ public class RouteService(
             var result = await Turns.RunAsync(
                 () => AskAsync(from, to, costing, cancellationToken),
                 cancellationToken);
-            cache.Set(key, result, CacheTime);
+            cache.Keep(key, result, CacheTime);
             return result;
         }
         catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))

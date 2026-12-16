@@ -149,9 +149,8 @@ public class ReportsController(
             return NotFound();
         }
 
-        // Only this user's browser may keep a copy, never a shared cache.
-        Response.Headers.CacheControl = "private, max-age=3600";
-        Response.Headers.XContentTypeOptions = "nosniff";
+        // Not kept, so the next person on a shared computer cannot open it.
+        Response.Headers.CacheControl = "private, no-store";
         return File(photo, "image/jpeg");
     }
 

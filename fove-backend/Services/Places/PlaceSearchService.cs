@@ -51,7 +51,7 @@ public class PlaceSearchService(
             .DistinctBy(place => (place.Name, place.Detail))
             .Take(MaxResults)];
 
-        cache.Set(key, places, CacheTime);
+        cache.Keep(key, places, CacheTime);
         return places;
     }
 
@@ -87,7 +87,7 @@ public class PlaceSearchService(
                     ?? nearest.City ?? nearest.Name;
 
         var result = new PlaceName(name, name is null ? null : Describe(nearest!, name));
-        cache.Set(key, result, CacheTime);
+        cache.Keep(key, result, CacheTime);
         return result;
     }
 
@@ -114,7 +114,7 @@ public class PlaceSearchService(
 
         var place = features.FirstOrDefault()?.Properties;
         var town = place?.City ?? place?.District ?? place?.Locality ?? place?.County;
-        cache.Set(key, town, CacheTime);
+        cache.Keep(key, town, CacheTime);
         return town;
     }
 

@@ -18,6 +18,7 @@ public record RegistrationResult(
     RegistrationStatus Status,
     bool EmailSent = false,
     int RetryAfterSeconds = 0,
+    string OwnerToken = "",
     IReadOnlyList<IdentityError>? Errors = null);
 
 public class RegistrationService(
@@ -65,7 +66,8 @@ public class RegistrationService(
         return new RegistrationResult(
             RegistrationStatus.Registered,
             EmailSent: sendResult.Status == SendCodeStatus.Sent,
-            RetryAfterSeconds: sendResult.RetryAfterSeconds);
+            RetryAfterSeconds: sendResult.RetryAfterSeconds,
+            OwnerToken: verification.OwnerToken(user));
     }
 
     private async Task<RegistrationResult?> CreateAsync(

@@ -55,7 +55,7 @@ public class LoginService(
 
         if (!user.EmailConfirmed)
         {
-            return new LoginResult(LoginStatus.EmailNotVerified);
+            return new LoginResult(LoginStatus.EmailNotVerified, user);
         }
 
         await signInManager.SignInAsync(user, isPersistent: request.RememberMe);

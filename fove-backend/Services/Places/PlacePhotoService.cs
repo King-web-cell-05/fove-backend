@@ -34,7 +34,7 @@ public class PlacePhotoService(
         try
         {
             var photos = await FetchAsync(lat, lng, cancellationToken);
-            cache.Set(key, photos, CacheTime);
+            cache.Keep(key, photos, CacheTime);
             return photos;
         }
         catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))

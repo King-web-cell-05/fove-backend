@@ -94,7 +94,6 @@ public class AdminController(HazardReviewService reviews) : ControllerBase
         }
 
         Response.Headers.CacheControl = "private, no-store";
-        Response.Headers.XContentTypeOptions = "nosniff";
         return File(photo, "image/jpeg");
     }
 }

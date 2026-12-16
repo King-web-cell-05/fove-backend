@@ -15,14 +15,17 @@ public class HazardsController(
     HazardCrowdService crowd) : ControllerBase
 {
     public const string ConfirmRateLimitPolicy = "confirm-hazard";
+    public const string ReadRateLimitPolicy = "read-hazards";
 
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     /// <summary>Hazards inside a map area, newest first.</summary>
     [HttpGet]
+    [EnableRateLimiting(ReadRateLimitPolicy)]
     [ProducesResponseType<MapResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Find(
         [FromQuery] MapQuery query,
         CancellationToken cancellationToken) =>
@@ -30,9 +33,11 @@ public class HazardsController(
 
     /// <summary>Open hazards of one category within 100 m, nearest first.</summary>
     [HttpGet("same")]
+    [EnableRateLimiting(ReadRateLimitPolicy)]
     [ProducesResponseType<IReadOnlyList<NearbyHazard>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Same(
         [FromQuery] SameHazardQuery query,
         CancellationToken cancellationToken) =>

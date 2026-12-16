@@ -1,6 +1,11 @@
 namespace fove_backend.DTOs.Auth;
 
-public record RegisterResponse(string Email, bool EmailSent, int RetryAfterSeconds);
+/// <param name="OwnerToken">The browser sends this back together with the emailed code.</param>
+public record RegisterResponse(
+    string Email,
+    bool EmailSent,
+    int RetryAfterSeconds,
+    string OwnerToken);
 
 public record ResendVerificationResponse(int RetryAfterSeconds);
 

@@ -22,6 +22,7 @@ public class AuthController(
     public const string RateLimitPolicy = "auth";
 
     [HttpPost("register")]
+    [AllowAnonymous]
     [ProducesResponseType<RegisterResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -40,7 +41,8 @@ public class AuthController(
                     new RegisterResponse(
                         request.Email.Trim(),
                         result.EmailSent,
-                        result.RetryAfterSeconds));
+                        result.RetryAfterSeconds,
+                        result.OwnerToken));
 
             case RegistrationStatus.EmailTaken:
                 return Problem(
@@ -63,6 +65,7 @@ public class AuthController(
     }
 
     [HttpPost("verify-email")]
+    [AllowAnonymous]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> VerifyEmail(
@@ -72,16 +75,18 @@ public class AuthController(
         var verified = await verification.VerifyAsync(
             request.Email.Trim(),
             request.Code,
+            request.OwnerToken,
             cancellationToken);
 
         return verified
             ? Ok(new MessageResponse("Your email is verified. You can now sign in."))
             : Problem(
-                detail: "That code is incorrect or has expired. Check it, or request a new one.",
+                detail: "That code is incorrect or has expired, or someone registered this email again. Request a new code, or register again.",
                 statusCode: StatusCodes.Status400BadRequest);
     }
 
     [HttpPost("resend-verification")]
+    [AllowAnonymous]
     [ProducesResponseType<ResendVerificationResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
@@ -113,6 +118,7 @@ public class AuthController(
 
     /// <summary>Emails without a verified account get the normal answer, but no email.</summary>
     [HttpPost("forgot-password")]
+    [AllowAnonymous]
     [ProducesResponseType<ResendVerificationResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
@@ -134,6 +140,7 @@ public class AuthController(
     }
 
     [HttpPost("reset-password")]
+    [AllowAnonymous]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
@@ -163,6 +170,7 @@ public class AuthController(
     }
 
     [HttpPost("login")]
+    [AllowAnonymous]
     [ProducesResponseType<CurrentUserResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -185,7 +193,8 @@ public class AuthController(
                 statusCode: StatusCodes.Status403Forbidden,
                 extensions: new Dictionary<string, object?>
                 {
-                    ["code"] = "emailNotVerified"
+                    ["code"] = "emailNotVerified",
+                    ["ownerToken"] = verification.OwnerToken(result.User!)
                 }),
             _ => Problem(
                 detail: "Incorrect email or password.",
@@ -194,6 +203,7 @@ public class AuthController(
     }
 
     [HttpPost("logout")]
+    [AllowAnonymous]
     [DisableRateLimiting]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout()

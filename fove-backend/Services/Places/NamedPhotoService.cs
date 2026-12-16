@@ -71,7 +71,7 @@ public partial class NamedPhotoService(
                     photo.File.Author,
                     photo.File.License,
                     photo.File.LicenseUrl))];
-            cache.Set(key, photos, CacheTime);
+            cache.Keep(key, photos, CacheTime);
             return photos;
         }
         catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))

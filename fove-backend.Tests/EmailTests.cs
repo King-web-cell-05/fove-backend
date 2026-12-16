@@ -9,7 +9,7 @@ namespace fove_backend.Tests;
 public class EmailTests
 {
     private static readonly EmailMessage Message =
-        VerificationEmail.Create("ada@example.com", "Ada", "123456", 5);
+        VerificationEmail.Create("ada@example.com", "123456", 5);
 
     private static BrevoEmailService CreateService(StubHandler handler, string apiKey = "test-key") =>
         new(new HttpClient(handler) { BaseAddress = new Uri("https://api.brevo.com/") },
@@ -51,8 +51,8 @@ public class EmailTests
     [Fact]
     public void Names_are_encoded_in_the_html_email()
     {
-        var email = VerificationEmail.Create(
-            "ada@example.com", "<img src=x onerror=alert(1)>", "123456", 5);
+        var email = PasswordEmails.Reset(
+            "ada@example.com", "<img src=x onerror=alert(1)>", "12345678", 10);
 
         Assert.DoesNotContain("<img", email.HtmlBody);
         Assert.Contains("123456", email.HtmlBody);

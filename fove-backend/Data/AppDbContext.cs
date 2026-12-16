@@ -129,6 +129,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // Serves "my reports, newest first"
             entity.HasIndex(report => new { report.ReporterId, report.Id });
 
+            // One report per person for each hazard, also when requests arrive together
+            entity.HasIndex(report => new { report.HazardId, report.ReporterId }).IsUnique();
+
             entity.HasOne(report => report.Hazard)
                 .WithMany(hazard => hazard.Reports)
                 .HasForeignKey(report => report.HazardId)

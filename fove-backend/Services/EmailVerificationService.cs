@@ -44,6 +44,17 @@ public class EmailVerificationService(
 
     private readonly EmailVerificationOptions _options = options.Value;
 
+    /// <summary>
+    /// Proves that the browser belongs to whoever chose the current password. Without
+    /// it, someone could register another person's email again, and that person would
+    /// then confirm an account with a stranger's password. A new password changes the
+    /// security stamp, so older tokens stop working.
+    /// </summary>
+    public string OwnerToken(ApplicationUser user) =>
+        Convert.ToHexString(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(_options.HashKey),
+            Encoding.UTF8.GetBytes($"owner:{user.Id}:{user.SecurityStamp}")));
+
     public int ResendCooldownSeconds => (int)_options.ResendCooldown.TotalSeconds;
 
     /// <summary>Seconds until this user may receive another code. Zero means now.</summary>
@@ -117,7 +128,7 @@ public class EmailVerificationService(
                 ? PasswordEmails.Reset(
                     user.Email!, user.FullName, code, (int)lifetime.TotalMinutes)
                 : VerificationEmail.Create(
-                    user.Email!, user.FullName, code, (int)lifetime.TotalMinutes),
+                    user.Email!, code, (int)lifetime.TotalMinutes),
             cancellationToken);
 
         if (sent)
@@ -140,10 +151,15 @@ public class EmailVerificationService(
     public async Task<bool> VerifyAsync(
         string email,
         string code,
+        string ownerToken,
         CancellationToken cancellationToken)
     {
         var user = await userManager.FindByEmailAsync(email);
-        if (user is null || user.EmailConfirmed)
+        if (user is null
+            || user.EmailConfirmed
+            || !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(OwnerToken(user)),
+                Encoding.UTF8.GetBytes(ownerToken)))
         {
             return false;
         }

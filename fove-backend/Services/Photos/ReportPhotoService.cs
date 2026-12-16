@@ -76,8 +76,26 @@ public class ReportPhotoService(
         try
         {
             await storage.SaveAsync(photo.Id, processed.Jpeg, cancellationToken);
+
+            // Uploads that arrive together all passed the first check. Writing to the
+            // report makes them wait for each other, so the count below is exact.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await db.HazardReports
+                .Where(report => report.Id == reportId)
+                .ExecuteUpdateAsync(
+                    set => set.SetProperty(report => report.CreatedAt, report => report.CreatedAt),
+                    cancellationToken);
+            if (await db.ReportPhotos.CountAsync(
+                    other => other.ReportId == reportId,
+                    cancellationToken) >= MaxPhotosPerReport)
+            {
+                storage.Delete(photo.Id);
+                return new AddPhotoResult(AddPhotoStatus.LimitReached);
+            }
+
             db.ReportPhotos.Add(photo);
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch
         {

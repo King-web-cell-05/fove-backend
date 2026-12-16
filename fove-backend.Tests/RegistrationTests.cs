@@ -19,13 +19,16 @@ public sealed class RegistrationTests : IDisposable
 
     public void Dispose() => _api.Dispose();
 
-    private Task<HttpResponseMessage> Register(
+    private string _token = "";
+
+    private async Task<HttpResponseMessage> Register(
         string email = Email,
         string password = Password,
         string? confirm = null,
         string fullName = "Ada Obi",
-        bool acceptTerms = true) =>
-        _client.PostAsJsonAsync("/api/auth/register", new
+        bool acceptTerms = true)
+    {
+        var response = await _client.PostAsJsonAsync("/api/auth/register", new
         {
             fullName,
             email,
@@ -35,9 +38,17 @@ public sealed class RegistrationTests : IDisposable
             role = "Admin",
             emailConfirmed = true
         });
+        if (response.StatusCode == HttpStatusCode.Created)
+        {
+            var body = JsonSerializer.Deserialize<JsonElement>(
+                await response.Content.ReadAsStringAsync());
+            _token = body.GetProperty("ownerToken").GetString()!;
+        }
+        return response;
+    }
 
     private Task<HttpResponseMessage> Verify(string code, string email = Email) =>
-        _client.PostAsJsonAsync("/api/auth/verify-email", new { email, code });
+        _client.PostAsJsonAsync("/api/auth/verify-email", new { email, code, ownerToken = _token });
 
     private Task<HttpResponseMessage> Resend(string email = Email) =>
         _client.PostAsJsonAsync("/api/auth/resend-verification", new { email });

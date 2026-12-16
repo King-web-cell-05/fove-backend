@@ -441,7 +441,8 @@ namespace fove_backend.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("HazardId");
+                    b.HasIndex("HazardId", "ReporterId")
+                        .IsUnique();
 
                     b.HasIndex("ReporterId", "Id");
 

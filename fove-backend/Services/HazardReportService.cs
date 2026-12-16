@@ -122,11 +122,33 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
         report.HazardId = hazardId;
         db.HazardReports.Add(report);
 
+        // Both changes are saved together or not at all.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
         // Someone who reports it now can no longer be counted as "it is fixed".
         await db.HazardConfirmations
             .Where(answer => answer.HazardId == hazardId && answer.UserId == report.ReporterId)
             .ExecuteDeleteAsync(cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Sent twice at once: the database kept the first one.
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            if (!await db.HazardReports.AnyAsync(
+                    other => other.HazardId == hazardId && other.ReporterId == report.ReporterId,
+                    cancellationToken))
+            {
+                throw;
+            }
+
+            return new CreateReportResult(CreateReportStatus.AlreadyReported);
+        }
+
         return new CreateReportResult(CreateReportStatus.Created, report.Id);
     }
 
