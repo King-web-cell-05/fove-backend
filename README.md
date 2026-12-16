@@ -1,6 +1,32 @@
+<div align="center">
+
 # FOVE Road Sense API
 
-ASP.NET Core (.NET 10) Web API with PostgreSQL, Entity Framework Core and ASP.NET Core Identity.
+**The server behind FOVE Road Sense, a road hazard map and navigation app for Nigeria.**
+
+![.NET 10](https://img.shields.io/badge/.NET-10-0b2a1d)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-database-0b2a1d)
+![Entity Framework Core 10](https://img.shields.io/badge/EF_Core-10-0b2a1d)
+![xUnit](https://img.shields.io/badge/tests-xUnit-0b2a1d)
+
+[Setup](#setup) · [Endpoints](#endpoints) · [Admins](#admins) · [Hazard reports](#hazard-reports) · [Trips](#trips) · [Tests](#tests) · [Website](https://github.com/King-web-cell-05/fove-frontend)
+
+</div>
+
+## What it does
+
+- **Accounts:** registration with email codes, sign-in with secure cookies, password reset, admin roles and suspension.
+- **Hazards:** reports with photos, joining duplicates, confirmations by other drivers, and a review process with full history.
+- **Trips:** routes with turns, hazards and weather on the way, for five ways of travelling.
+- **Places:** search, names, photos and weather, so the website never needs a key.
+
+| Folder | Contents |
+|---|---|
+| `fove-backend/Controllers` | Endpoints. They check the request and choose the answer |
+| `fove-backend/Services` | The rules and the work, including email, photos, places, trips and weather |
+| `fove-backend/Models`, `Data` | Database tables and migrations |
+| `fove-backend/DTOs` | The shapes of requests and answers |
+| `fove-backend.Tests` | Automatic tests that call the real endpoints |
 
 ## Setup
 
@@ -137,7 +163,7 @@ Photos of one road or place itself come from Wikimedia Commons, matched by title
 
 ## Trips
 
-`mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved. The answer has the time, distance, main roads, steps, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
+`mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved. The answer has the time, distance, main roads, steps with their turn, time and place on the route, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
 
 Times do not include live traffic. There is no public bus timetable data for Nigeria, so a bus trip is the car route, without waiting or stops.
 
