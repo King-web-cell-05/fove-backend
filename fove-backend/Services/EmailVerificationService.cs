@@ -18,6 +18,16 @@ public enum SendCodeStatus
     EmailFailed
 }
 
+/// <summary>
+/// Verification codes only exist before the email is confirmed and reset codes
+/// only after, so one account never has both. The hash keeps them apart as well.
+/// </summary>
+public enum CodePurpose
+{
+    VerifyEmail,
+    ResetPassword
+}
+
 public record SendCodeResult(SendCodeStatus Status, int RetryAfterSeconds);
 
 public class EmailVerificationService(
@@ -29,6 +39,8 @@ public class EmailVerificationService(
     ILogger<EmailVerificationService> logger)
 {
     private static readonly TimeSpan LimitWindow = TimeSpan.FromHours(1);
+
+    private static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(10);
 
     private readonly EmailVerificationOptions _options = options.Value;
 
@@ -47,10 +59,18 @@ public class EmailVerificationService(
         return GetSendWaitSeconds(codes);
     }
 
+    public Task<SendCodeResult> SendCodeAsync(
+        ApplicationUser user,
+        CancellationToken cancellationToken) =>
+        SendCodeAsync(user, CodePurpose.VerifyEmail, cancellationToken);
+
     public async Task<SendCodeResult> SendCodeAsync(
         ApplicationUser user,
+        CodePurpose purpose,
         CancellationToken cancellationToken)
     {
+        var resets = purpose == CodePurpose.ResetPassword;
+        var lifetime = resets ? ResetCodeLifetime : _options.CodeLifetime;
         var now = timeProvider.GetUtcNow();
         var codes = await db.EmailVerificationCodes
             .Where(code => code.UserId == user.Id)
@@ -75,27 +95,29 @@ public class EmailVerificationService(
             }
         }
 
-        var code = RandomNumberGenerator.GetInt32(1_000_000)
-            .ToString("D6", CultureInfo.InvariantCulture);
+        // A reset code opens an existing account, so it is harder to guess.
+        var code = resets
+            ? RandomNumberGenerator.GetInt32(100_000_000).ToString("D8", CultureInfo.InvariantCulture)
+            : RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
 
         var entity = new EmailVerificationCode
         {
             UserId = user.Id,
             CreatedAt = now,
-            ExpiresAt = now + _options.CodeLifetime,
+            ExpiresAt = now + lifetime,
             LastSentAt = now
         };
-        entity.CodeHash = Convert.ToHexString(Hash(entity, code));
+        entity.CodeHash = Convert.ToHexString(Hash(entity, code, purpose));
 
         db.EmailVerificationCodes.Add(entity);
         await db.SaveChangesAsync(cancellationToken);
 
         var sent = await emailService.SendAsync(
-            VerificationEmail.Create(
-                user.Email!,
-                user.FullName,
-                code,
-                (int)_options.CodeLifetime.TotalMinutes),
+            resets
+                ? PasswordEmails.Reset(
+                    user.Email!, user.FullName, code, (int)lifetime.TotalMinutes)
+                : VerificationEmail.Create(
+                    user.Email!, user.FullName, code, (int)lifetime.TotalMinutes),
             cancellationToken);
 
         if (sent)
@@ -126,34 +148,8 @@ public class EmailVerificationService(
             return false;
         }
 
-        var now = timeProvider.GetUtcNow();
-        var openCodes = await db.EmailVerificationCodes
-            .AsNoTracking()
-            .Where(item => item.UserId == user.Id && item.ConsumedAt == null)
-            .ToListAsync(cancellationToken);
-
-        var active = openCodes.MaxBy(item => item.CreatedAt);
-        if (active is null || active.ExpiresAt <= now)
-        {
-            return false;
-        }
-
-        // Count the attempt in the database before checking the code. Parallel
-        // requests therefore cannot get more guesses than the limit allows.
-        var counted = await db.EmailVerificationCodes
-            .Where(item => item.Id == active.Id
-                && item.ConsumedAt == null
-                && item.FailedAttempts < _options.MaxAttemptsPerCode)
-            .ExecuteUpdateAsync(
-                set => set.SetProperty(
-                    item => item.FailedAttempts,
-                    item => item.FailedAttempts + 1),
-                cancellationToken);
-
-        if (counted == 0
-            || !CryptographicOperations.FixedTimeEquals(
-                Convert.FromHexString(active.CodeHash),
-                Hash(active, code)))
+        var active = await CheckAsync(user, code, CodePurpose.VerifyEmail, cancellationToken);
+        if (active is null)
         {
             return false;
         }
@@ -161,15 +157,7 @@ public class EmailVerificationService(
         await using var transaction =
             await db.Database.BeginTransactionAsync(cancellationToken);
 
-        var consumed = await db.EmailVerificationCodes
-            .Where(item => item.Id == active.Id && item.ConsumedAt == null)
-            .ExecuteUpdateAsync(
-                set => set.SetProperty(
-                    item => item.ConsumedAt,
-                    (DateTimeOffset?)now),
-                cancellationToken);
-
-        if (consumed == 0)
+        if (!await UseAsync(active, cancellationToken))
         {
             return false;
         }
@@ -184,6 +172,62 @@ public class EmailVerificationService(
 
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Returns the stored code when it is correct, and counts the attempt. Call
+    /// UseAsync with it, in the same transaction as the change it allows.
+    /// </summary>
+    public async Task<EmailVerificationCode?> CheckAsync(
+        ApplicationUser user,
+        string code,
+        CodePurpose purpose,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var openCodes = await db.EmailVerificationCodes
+            .AsNoTracking()
+            .Where(item => item.UserId == user.Id && item.ConsumedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var active = openCodes.MaxBy(item => item.CreatedAt);
+        if (active is null || active.ExpiresAt <= now)
+        {
+            return null;
+        }
+
+        // Count the attempt in the database before checking the code. Parallel
+        // requests therefore cannot get more guesses than the limit allows.
+        var counted = await db.EmailVerificationCodes
+            .Where(item => item.Id == active.Id
+                && item.ConsumedAt == null
+                && item.FailedAttempts < _options.MaxAttemptsPerCode)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(
+                    item => item.FailedAttempts,
+                    item => item.FailedAttempts + 1),
+                cancellationToken);
+
+        var correct = CryptographicOperations.FixedTimeEquals(
+            Convert.FromHexString(active.CodeHash),
+            Hash(active, code, purpose));
+
+        return counted == 1 && correct ? active : null;
+    }
+
+    /// <summary>Returns false when another request used the code first.</summary>
+    public async Task<bool> UseAsync(
+        EmailVerificationCode code,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.EmailVerificationCodes
+            .Where(item => item.Id == code.Id && item.ConsumedAt == null)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(
+                    item => item.ConsumedAt,
+                    (DateTimeOffset?)now),
+                cancellationToken) == 1;
     }
 
     private int GetSendWaitSeconds(List<EmailVerificationCode> codes)
@@ -212,8 +256,10 @@ public class EmailVerificationService(
     }
 
     // Including the row and user ids ties each hash to one code for one user.
-    private byte[] Hash(EmailVerificationCode entity, string code) =>
+    private byte[] Hash(EmailVerificationCode entity, string code, CodePurpose purpose) =>
         HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(_options.HashKey),
-            Encoding.UTF8.GetBytes($"{entity.Id:N}:{entity.UserId}:{code}"));
+            Encoding.UTF8.GetBytes(purpose == CodePurpose.ResetPassword
+                ? $"reset:{entity.Id:N}:{entity.UserId}:{code}"
+                : $"{entity.Id:N}:{entity.UserId}:{code}"));
 }

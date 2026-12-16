@@ -15,6 +15,7 @@ public class AuthController(
     RegistrationService registration,
     EmailVerificationService verification,
     LoginService loginService,
+    PasswordResetService passwordReset,
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager) : ControllerBase
 {
@@ -108,6 +109,57 @@ public class AuthController(
                 detail: "We couldn't send the email. Please try again in a moment.",
                 statusCode: StatusCodes.Status503ServiceUnavailable)
         };
+    }
+
+    /// <summary>Emails without a verified account get the normal answer, but no email.</summary>
+    [HttpPost("forgot-password")]
+    [ProducesResponseType<ResendVerificationResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ForgotPassword(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await passwordReset.SendCodeAsync(request.Email, cancellationToken);
+
+        return result?.Status switch
+        {
+            SendCodeStatus.TooSoon => TooSoon(result.RetryAfterSeconds),
+            SendCodeStatus.EmailFailed => Problem(
+                detail: "We couldn't send the email. Please try again in a moment.",
+                statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Accepted(new ResendVerificationResponse(verification.ResendCooldownSeconds))
+        };
+    }
+
+    [HttpPost("reset-password")]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResetPassword(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await passwordReset.ResetAsync(request, cancellationToken);
+
+        if (result.Status == ResetPasswordStatus.Changed)
+        {
+            return Ok(new MessageResponse("Your password is changed. You can now sign in."));
+        }
+
+        if (result.Status == ResetPasswordStatus.InvalidCode)
+        {
+            return Problem(
+                detail: "That code is incorrect or has expired. Check it, or request a new one.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        foreach (var error in result.Errors ?? [])
+        {
+            ModelState.AddModelError(nameof(request.Password), error.Description);
+        }
+        return ValidationProblem(ModelState);
     }
 
     [HttpPost("login")]

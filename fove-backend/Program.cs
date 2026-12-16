@@ -95,6 +95,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<LoginService>();
+builder.Services.AddScoped<PasswordResetService>();
 
 // Hazard reporting
 builder.Services.AddScoped<HazardReportService>();

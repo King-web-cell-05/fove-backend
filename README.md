@@ -46,6 +46,8 @@ This needs three things:
 | `POST /api/auth/register` | 201, creates an unverified account and emails a code |
 | `POST /api/auth/verify-email` | 200, confirms the email |
 | `POST /api/auth/resend-verification` | 202, emails a new code |
+| `POST /api/auth/forgot-password` | 202, emails a reset code if the email has a verified account |
+| `POST /api/auth/reset-password` | 200, sets a new password with `email`, `code`, `password` and `confirmPassword` |
 | `POST /api/auth/login` | 200, sets the `fove.session` cookie |
 | `POST /api/auth/logout` | 204, removes the cookie |
 | `GET /api/auth/me` | 200 with the signed-in user, or 401 |
@@ -77,6 +79,8 @@ Errors use the standard problem details JSON. `detail` is safe to show to users.
 ## Verification rules
 
 Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code can be requested after 60 seconds, at most 5 times an hour. Each IP address can make 10 auth requests a minute.
+
+Password reset codes follow the same rules, but have 8 digits and last 10 minutes. A reset signs the account out everywhere, opens a locked sign-in and sends a notice by email.
 
 ## Sessions
 

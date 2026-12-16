@@ -149,7 +149,7 @@ public class FakeEmailService : IEmailService
     public bool Throws { get; set; }
 
     public string LastCode =>
-        Regex.Match(Sent[^1].TextBody, @"code is (\d{6})").Groups[1].Value;
+        Regex.Match(Sent[^1].TextBody, @"code is (\d+)").Groups[1].Value;
 
     public Task<bool> SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
