@@ -60,7 +60,7 @@ public sealed class TripTests : IDisposable
                     maneuvers = new object[]
                     {
                         new { instruction = "Drive east.", length = 2.0, street_names = new[] { "Short Street" } },
-                        new { instruction = "Continue.", length = 20.0, street_names = new[] { "Long Road" }, begin_shape_index = 1, end_shape_index = 2 },
+                        new { type = 15, instruction = "Continue.", time = 1800.0, length = 20.0, street_names = new[] { "Long Road" }, begin_shape_index = 1, end_shape_index = 2 },
                         new { instruction = "You have arrived.", length = 0.1 }
                     }
                 }
@@ -141,6 +141,10 @@ public sealed class TripTests : IDisposable
         Assert.Equal("Long Road", trip.GetProperty("roads")[0].GetProperty("name").GetString());
         Assert.Equal(3.4, trip.GetProperty("roads")[0].GetProperty("longitude").GetDouble());
         Assert.Equal(3, trip.GetProperty("steps").GetArrayLength());
+        var turn = trip.GetProperty("steps")[1];
+        Assert.Equal("Left", turn.GetProperty("turn").GetString());
+        Assert.Equal(30, turn.GetProperty("minutes").GetDouble());
+        Assert.Equal(1, turn.GetProperty("shapeIndex").GetInt32());
 
         var hazard = Assert.Single(trip.GetProperty("hazards").EnumerateArray());
         Assert.InRange(hazard.GetProperty("atKm").GetDouble(), 8.6, 8.9);

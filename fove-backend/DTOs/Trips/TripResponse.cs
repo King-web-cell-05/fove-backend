@@ -25,7 +25,29 @@ public record TripResponse(
 /// <summary>One named road, with a spot about halfway along it.</summary>
 public record RoadPart(string Name, double Km, double Latitude, double Longitude);
 
-public record TripStep(string Text, double Km);
+/// <summary>One instruction, such as "Turn left onto Long Road."</summary>
+/// <param name="Km">From this instruction to the next one.</param>
+/// <param name="Minutes">From this instruction to the next one.</param>
+/// <param name="ShapeIndex">The point of the decoded shape where it applies, from 0.</param>
+public record TripStep(string Text, double Km, double Minutes, int ShapeIndex, TurnKind Turn);
+
+/// <summary>Which arrow to show beside an instruction.</summary>
+public enum TurnKind
+{
+    Start,
+    Straight,
+    SlightLeft,
+    Left,
+    SharpLeft,
+    SlightRight,
+    Right,
+    SharpRight,
+    UTurn,
+    Roundabout,
+    Merge,
+    Ferry,
+    Arrive
+}
 
 public record TripHazard(double AtKm, MapHazard Hazard);
 

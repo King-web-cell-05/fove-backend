@@ -141,8 +141,31 @@ public class RouteService(
                     })
                     .OrderByDescending(road => road.Km)
                     .Take(6)],
-                [.. leg.Maneuvers.Select(step => new TripStep(step.Instruction, step.Length))]));
+                [.. leg.Maneuvers.Select(step => new TripStep(
+                    step.Instruction,
+                    step.Length,
+                    step.Time / 60,
+                    step.BeginShapeIndex,
+                    TurnOf(step.Type)))]));
     }
+
+    // https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/#maneuver-types
+    private static TurnKind TurnOf(int type) => type switch
+    {
+        1 or 2 or 3 => TurnKind.Start,
+        4 or 5 or 6 => TurnKind.Arrive,
+        9 or 18 or 20 or 23 => TurnKind.SlightRight,
+        10 => TurnKind.Right,
+        11 => TurnKind.SharpRight,
+        12 or 13 => TurnKind.UTurn,
+        14 => TurnKind.SharpLeft,
+        15 => TurnKind.Left,
+        16 or 19 or 21 or 24 => TurnKind.SlightLeft,
+        25 or 37 or 38 => TurnKind.Merge,
+        26 or 27 => TurnKind.Roundabout,
+        28 or 29 => TurnKind.Ferry,
+        _ => TurnKind.Straight
+    };
 
     private sealed record Problem(int ErrorCode);
 
@@ -155,7 +178,9 @@ public class RouteService(
     private sealed record Leg(string? Shape, Maneuver[]? Maneuvers);
 
     private sealed record Maneuver(
+        int Type,
         string Instruction,
+        double Time,
         double Length,
         string[]? StreetNames,
         int BeginShapeIndex,
