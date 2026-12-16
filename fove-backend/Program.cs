@@ -62,12 +62,13 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.ExpireTimeSpan = TimeSpan.FromDays(7);
     options.SlidingExpiration = true;
 
-    // This is an API: answer with a status code instead of redirecting to a page
+    // This is an API: answer with a status code instead of redirecting to a page.
     options.Events.OnRedirectToLogin = context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return Task.CompletedTask;
     };
+
     options.Events.OnRedirectToAccessDenied = context =>
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -75,8 +76,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
-// Recheck each session against the database every minute, so suspending a user
-// or changing a password ends existing sessions quickly
+// Recheck each session against the database every minute.
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.FromMinutes(1));
 
@@ -106,47 +106,60 @@ builder.Services.AddScoped<HazardReviewService>();
 builder.Services.AddScoped<UserListService>();
 builder.Services.AddScoped<UserSuspensionService>();
 
-// Weather (no API key needed)
+// Weather
 builder.Services.AddMemoryCache();
+
 builder.Services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>(client =>
 {
     client.BaseAddress = new Uri("https://api.open-meteo.com/");
     client.Timeout = TimeSpan.FromSeconds(8);
 });
 
-// Place names and photos (no API key needed). Both ask callers to identify
-// themselves, so set ExternalServices:UserAgent to include a contact address.
+// Place names and photos
 builder.Services.AddHttpClient<PlaceSearchService>((services, client) =>
     SetUpPlaceClient(services, client, "https://photon.komoot.io/"));
+
 builder.Services.AddHttpClient<PlacePhotoService>((services, client) =>
     SetUpPlaceClient(services, client, "https://en.wikipedia.org/"));
+
 builder.Services.AddHttpClient<NamedPhotoService>((services, client) =>
     SetUpPlaceClient(services, client, "https://commons.wikimedia.org/"));
 
-// Routes (no API key needed). The public server asks apps to identify themselves.
+// Routes
 builder.Services.AddScoped<TripService>();
+
 builder.Services.AddHttpClient<RouteService>((services, client) =>
 {
     var settings = services.GetRequiredService<IConfiguration>();
+
     SetUpPlaceClient(
         services,
         client,
-        settings.GetValue("ExternalServices:RoutingUrl", "https://valhalla1.openstreetmap.de/"));
+        settings.GetValue(
+            "ExternalServices:RoutingUrl",
+            "https://valhalla1.openstreetmap.de/"));
+
     client.Timeout = TimeSpan.FromSeconds(15);
+
     client.DefaultRequestHeaders.Add(
         "X-Client-Id",
         settings.GetValue("ExternalServices:ClientId", "road-hazard-map"));
 });
 
-static void SetUpPlaceClient(IServiceProvider services, HttpClient client, string address)
+static void SetUpPlaceClient(
+    IServiceProvider services,
+    HttpClient client,
+    string address)
 {
     client.BaseAddress = new Uri(address);
     client.Timeout = TimeSpan.FromSeconds(8);
+
     client.DefaultRequestHeaders.UserAgent.ParseAdd(
         services.GetRequiredService<IConfiguration>()
             .GetValue("ExternalServices:UserAgent", "road-hazard-map/1.0"));
 }
 
+// Email service
 builder.Services
     .AddHttpClient<IEmailService, BrevoEmailService>(client =>
     {
@@ -155,7 +168,7 @@ builder.Services
     })
     .RedactLoggedHeaders(["api-key"]);
 
-// Rate limiting: auth requests per IP address, everything else per signed-in user
+// Rate limiting
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -171,12 +184,30 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1)
             }));
 
-    AddHourlyUserLimit(ReportsController.CreateRateLimitPolicy, "RateLimiting:ReportsPerHour", 30);
-    AddHourlyUserLimit(ReportsController.PhotoRateLimitPolicy, "RateLimiting:PhotosPerHour", 120);
+    AddHourlyUserLimit(
+        ReportsController.CreateRateLimitPolicy,
+        "RateLimiting:ReportsPerHour",
+        30);
 
-    AddHourlyUserLimit(WeatherController.RateLimitPolicy, "RateLimiting:WeatherPerHour", 300);
-    AddHourlyUserLimit(PlacesController.RateLimitPolicy, "RateLimiting:PlacesPerHour", 900);
-    AddHourlyUserLimit(TripsController.RateLimitPolicy, "RateLimiting:TripsPerHour", 300);
+    AddHourlyUserLimit(
+        ReportsController.PhotoRateLimitPolicy,
+        "RateLimiting:PhotosPerHour",
+        120);
+
+    AddHourlyUserLimit(
+        WeatherController.RateLimitPolicy,
+        "RateLimiting:WeatherPerHour",
+        300);
+
+    AddHourlyUserLimit(
+        PlacesController.RateLimitPolicy,
+        "RateLimiting:PlacesPerHour",
+        900);
+
+    AddHourlyUserLimit(
+        TripsController.RateLimitPolicy,
+        "RateLimiting:TripsPerHour",
+        300);
 
     void AddHourlyUserLimit(string policy, string setting, int defaultLimit) =>
         options.AddPolicy(policy, context =>
@@ -205,8 +236,9 @@ builder.Services.AddRateLimiter(options =>
             cancellationToken);
 });
 
-// CORS: only the listed frontend origins may call the API with cookies
+// CORS
 const string FrontendCorsPolicy = "Frontend";
+
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:Origins")
     .Get<string[]>() ?? [];
@@ -218,25 +250,29 @@ builder.Services.AddCors(options =>
         .AllowAnyMethod()
         .AllowCredentials()));
 
-// Return errors as standard JSON (RFC 9457) without internal details
+// Standard API errors
 builder.Services.AddProblemDetails();
 
-// Controllers and OpenAPI
+// Controllers and JSON configuration
 builder.Services
     .AddControllers()
     .AddJsonOptions(options =>
     {
-        // Send and accept enum names such as "High", never numbers
         options.JsonSerializerOptions.Converters.Add(
-            new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
+            new JsonStringEnumConverter(
+                namingPolicy: null,
+                allowIntegerValues: false));
 
-        // Keep C# type names out of error messages for malformed JSON
         options.AllowInputFormatterExceptionMessages = false;
     });
-builder.Services.AddOpenApi();
 
-// "make-admin someone@example.com" changes one account and stops. No web server starts.
+// Swagger and API documentation
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+// Admin command
 var isAdminCommand = args is [AdminCommand.Make or AdminCommand.Remove, _];
+
 if (isAdminCommand)
 {
     builder.Logging.ClearProviders();
@@ -246,19 +282,34 @@ var app = builder.Build();
 
 if (isAdminCommand)
 {
-    return await AdminCommand.RunAsync(app.Services, args[0], args[1], Console.Out);
+    return await AdminCommand.RunAsync(
+        app.Services,
+        args[0],
+        args[1],
+        Console.Out);
 }
 
 // HTTP pipeline
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+// Swagger UI - Development only
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.UseSwagger();
+
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint(
+            "/swagger/v1/swagger.json",
+            "FOVE Road Sense API v1");
+
+        options.RoutePrefix = "swagger";
+        options.DocumentTitle = "FOVE Road Sense API Documentation";
+    });
 }
 
-// Local development runs over HTTP, where a redirect would break browser requests
+// Local development runs over HTTP.
 if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
@@ -268,7 +319,7 @@ app.UseCors(FrontendCorsPolicy);
 
 app.UseAuthentication();
 
-// After authentication, so report limits can be counted per user
+// After authentication, so report limits can be counted per user.
 app.UseRateLimiter();
 
 app.UseAuthorization();
