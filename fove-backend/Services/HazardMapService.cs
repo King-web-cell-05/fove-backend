@@ -15,6 +15,9 @@ public class HazardMapService(AppDbContext db)
     private static readonly HazardStatus[] Verified =
         [HazardStatus.Verified, HazardStatus.InProgress];
 
+    /// <summary>Every status of a hazard that drivers may still meet.</summary>
+    public static readonly HazardStatus[] Open = [.. Reported, .. Verified];
+
     public async Task<MapResponse> FindAsync(
         MapQuery query,
         string userId,
@@ -27,7 +30,7 @@ public class HazardMapService(AppDbContext db)
             HazardStage.Reported => Reported,
             HazardStage.Verified => Verified,
             HazardStage.Resolved => [HazardStatus.Resolved],
-            _ => [.. Reported, .. Verified]
+            _ => Open
         };
 
         var hazards = db.Hazards.Where(hazard =>
@@ -63,6 +66,13 @@ public class HazardMapService(AppDbContext db)
                     .Where(report => report.ReporterId == userId)
                     .OrderBy(report => report.Id)
                     .Select(report => (Guid?)report.Id)
+                    .FirstOrDefault(),
+                ReportCount = hazard.Reports.Count,
+                StillThere = hazard.Confirmations.Count(answer => answer.StillThere),
+                Gone = hazard.Confirmations.Count(answer => !answer.StillThere),
+                MyAnswer = hazard.Confirmations
+                    .Where(answer => answer.UserId == userId)
+                    .Select(answer => (bool?)answer.StillThere)
                     .FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
@@ -77,11 +87,16 @@ public class HazardMapService(AppDbContext db)
                 hazard.Latitude,
                 hazard.Longitude,
                 hazard.CreatedAt,
-                hazard.OwnReportId))],
+                hazard.OwnReportId,
+                hazard.ReportCount,
+                hazard.StillThere,
+                hazard.Gone,
+                HazardCrowdService.MayBeFixed(hazard.StillThere, hazard.Gone),
+                hazard.MyAnswer))],
             Truncated: found.Count > max);
     }
 
-    private static HazardStage StageOf(HazardStatus status) =>
+    public static HazardStage StageOf(HazardStatus status) =>
         Reported.Contains(status) ? HazardStage.Reported
         : Verified.Contains(status) ? HazardStage.Verified
         : HazardStage.Resolved;

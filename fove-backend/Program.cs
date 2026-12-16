@@ -103,6 +103,7 @@ builder.Services.AddScoped<ReportPhotoService>();
 builder.Services.AddSingleton<PhotoProcessor>();
 builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
 builder.Services.AddScoped<HazardMapService>();
+builder.Services.AddScoped<HazardCrowdService>();
 builder.Services.AddScoped<HazardReviewService>();
 builder.Services.AddScoped<UserListService>();
 builder.Services.AddScoped<UserSuspensionService>();
@@ -161,6 +162,10 @@ static void SetUpPlaceClient(
 }
 
 // Email service
+builder.Services.AddSingleton<EmailQueue>();
+builder.Services.AddSingleton<IEmailQueue>(services => services.GetRequiredService<EmailQueue>());
+builder.Services.AddHostedService(services => services.GetRequiredService<EmailQueue>());
+
 builder.Services
     .AddHttpClient<IEmailService, BrevoEmailService>(client =>
     {
@@ -193,6 +198,11 @@ builder.Services.AddRateLimiter(options =>
     AddHourlyUserLimit(
         ReportsController.PhotoRateLimitPolicy,
         "RateLimiting:PhotosPerHour",
+        120);
+
+    AddHourlyUserLimit(
+        HazardsController.ConfirmRateLimitPolicy,
+        "RateLimiting:ConfirmationsPerHour",
         120);
 
     AddHourlyUserLimit(

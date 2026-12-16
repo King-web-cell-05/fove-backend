@@ -7,6 +7,8 @@ namespace fove_backend.DTOs.Admin;
 public enum ReviewStage
 {
     Waiting,
+    /// <summary>Open, but enough people say that it is fixed.</summary>
+    MaybeFixed,
     Verified,
     Resolved,
     Rejected
@@ -42,6 +44,9 @@ public class ReviewRequest
     [Required]
     [EnumDataType(typeof(HazardSeverity))]
     public HazardSeverity? Severity { get; set; }
+
+    /// <summary>The admin checked it: the people who said it is fixed were wrong.</summary>
+    public bool StillThere { get; set; }
 }
 
 /// <param name="Title">From the first report about this hazard.</param>
@@ -53,9 +58,10 @@ public record ReviewSummary(
     HazardStatus Status,
     string? RoadName,
     int PhotoCount,
+    int ReportCount,
     DateTimeOffset CreatedAt);
 
-public record ReviewCounts(int Waiting, int Verified, int Resolved, int Rejected);
+public record ReviewCounts(int Waiting, int MaybeFixed, int Verified, int Resolved, int Rejected);
 
 public record ReviewDetails(
     Guid Id,
@@ -69,7 +75,10 @@ public record ReviewDetails(
     DateTimeOffset CreatedAt,
     IReadOnlyList<ReviewReport> Reports,
     IReadOnlyList<ReviewChange> StatusHistory,
-    IReadOnlyList<HazardStatus> NextStatuses);
+    IReadOnlyList<HazardStatus> NextStatuses,
+    int StillThere,
+    int Gone,
+    bool MayBeFixed);
 
 /// <summary>What one person sent. It never changes, also not after corrections.</summary>
 public record ReviewReport(

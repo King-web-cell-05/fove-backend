@@ -1,9 +1,21 @@
 using fove_backend.Data;
 using fove_backend.DTOs.Reports;
 using fove_backend.Models;
+using fove_backend.Services.Trips;
 using Microsoft.EntityFrameworkCore;
 
 namespace fove_backend.Services;
+
+public enum CreateReportStatus
+{
+    Created,
+    UnknownCategory,
+    /// <summary>It was closed, or is too far away, since the person chose it.</summary>
+    HazardNotAvailable,
+    AlreadyReported
+}
+
+public record CreateReportResult(CreateReportStatus Status, Guid ReportId = default);
 
 public class HazardReportService(AppDbContext db, TimeProvider clock)
 {
@@ -14,8 +26,7 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
             .Select(category => new CategoryResponse(category.Id, category.Name))
             .ToListAsync(cancellationToken);
 
-    /// <summary>Returns null when the category does not exist.</summary>
-    public async Task<Guid?> CreateAsync(
+    public async Task<CreateReportResult> CreateAsync(
         CreateReportRequest request,
         string reporterId,
         CancellationToken cancellationToken)
@@ -25,7 +36,7 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
                 category => category.Id == categoryId,
                 cancellationToken))
         {
-            return null;
+            return new CreateReportResult(CreateReportStatus.UnknownCategory);
         }
 
         var now = clock.GetUtcNow();
@@ -42,6 +53,11 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
             Longitude = request.Longitude!.Value,
             CreatedAt = now
         };
+
+        if (request.HazardId is { } hazardId)
+        {
+            return await JoinAsync(hazardId, report, cancellationToken);
+        }
 
         db.Hazards.Add(new Hazard
         {
@@ -68,7 +84,50 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
 
         // One save is one transaction: all three rows are stored, or none.
         await db.SaveChangesAsync(cancellationToken);
-        return report.Id;
+        return new CreateReportResult(CreateReportStatus.Created, report.Id);
+    }
+
+    /// <summary>Adds the report to a hazard that others reported before.</summary>
+    private async Task<CreateReportResult> JoinAsync(
+        Guid hazardId,
+        HazardReport report,
+        CancellationToken cancellationToken)
+    {
+        var hazard = await db.Hazards
+            .Where(hazard => hazard.Id == hazardId
+                && HazardMapService.Open.Contains(hazard.Status))
+            .Select(hazard => new
+            {
+                hazard.Latitude,
+                hazard.Longitude,
+                IsOwn = hazard.Reports.Any(other => other.ReporterId == report.ReporterId)
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        // The distance stops a report from being attached to any hazard at all.
+        if (hazard is null || RouteLine.Distance(
+                hazard.Latitude,
+                hazard.Longitude,
+                report.Latitude,
+                report.Longitude) > HazardCrowdService.SameHazardKm + 0.001)
+        {
+            return new CreateReportResult(CreateReportStatus.HazardNotAvailable);
+        }
+
+        if (hazard.IsOwn)
+        {
+            return new CreateReportResult(CreateReportStatus.AlreadyReported);
+        }
+
+        report.HazardId = hazardId;
+        db.HazardReports.Add(report);
+
+        // Someone who reports it now can no longer be counted as "it is fixed".
+        await db.HazardConfirmations
+            .Where(answer => answer.HazardId == hazardId && answer.UserId == report.ReporterId)
+            .ExecuteDeleteAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return new CreateReportResult(CreateReportStatus.Created, report.Id);
     }
 
     public async Task<ReportCounts> CountOwnAsync(

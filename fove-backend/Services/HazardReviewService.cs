@@ -2,6 +2,7 @@ using fove_backend.Data;
 using fove_backend.DTOs.Admin;
 using fove_backend.DTOs.Reports;
 using fove_backend.Models;
+using fove_backend.Services.Email;
 using fove_backend.Services.Photos;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ public enum ReviewStatus
 public class HazardReviewService(
     AppDbContext db,
     IPhotoStorage storage,
+    IEmailQueue emails,
     TimeProvider clock,
     ILogger<HazardReviewService> logger)
 {
@@ -50,6 +52,12 @@ public class HazardReviewService(
         _ => [HazardStatus.Rejected]
     };
 
+    private IQueryable<Hazard> MaybeFixed => db.Hazards.Where(hazard =>
+        HazardMapService.Open.Contains(hazard.Status)
+        && hazard.Confirmations.Count(answer => !answer.StillThere) >= HazardConfirmation.EnoughToDoubt
+        && hazard.Confirmations.Count(answer => !answer.StillThere)
+            > hazard.Confirmations.Count(answer => answer.StillThere));
+
     public async Task<ReviewCounts> CountAsync(CancellationToken cancellationToken)
     {
         var counts = await db.Hazards
@@ -62,6 +70,7 @@ public class HazardReviewService(
 
         return new ReviewCounts(
             Of(ReviewStage.Waiting),
+            await MaybeFixed.CountAsync(cancellationToken),
             Of(ReviewStage.Verified),
             Of(ReviewStage.Resolved),
             Of(ReviewStage.Rejected));
@@ -72,7 +81,9 @@ public class HazardReviewService(
         CancellationToken cancellationToken)
     {
         var statuses = StatusesOf(query.Stage);
-        var hazards = db.Hazards.Where(hazard => statuses.Contains(hazard.Status));
+        var hazards = query.Stage == ReviewStage.MaybeFixed
+            ? MaybeFixed
+            : db.Hazards.Where(hazard => statuses.Contains(hazard.Status));
         var totalCount = await hazards.CountAsync(cancellationToken);
 
         // Version 7 ids begin with the creation time. Whoever waits longest is
@@ -92,6 +103,7 @@ public class HazardReviewService(
                 hazard.Status,
                 hazard.RoadName,
                 hazard.Reports.SelectMany(report => report.Photos).Count(),
+                hazard.Reports.Count,
                 hazard.CreatedAt))
             .ToListAsync(cancellationToken);
 
@@ -139,11 +151,19 @@ public class HazardReviewService(
                             .First(),
                         change.ChangedAt))
                     .ToList(),
-                Array.Empty<HazardStatus>()))
+                Array.Empty<HazardStatus>(),
+                hazard.Confirmations.Count(answer => answer.StillThere),
+                hazard.Confirmations.Count(answer => !answer.StillThere),
+                false))
             .AsSplitQuery()
             .SingleOrDefaultAsync(cancellationToken);
 
-        return hazard is null ? null : hazard with { NextStatuses = NextAfter(hazard.Status) };
+        return hazard is null ? null : hazard with
+        {
+            NextStatuses = NextAfter(hazard.Status),
+            MayBeFixed = HazardMapService.Open.Contains(hazard.Status)
+                && HazardCrowdService.MayBeFixed(hazard.StillThere, hazard.Gone)
+        };
     }
 
     public async Task<ReviewStatus> ReviewAsync(
@@ -206,6 +226,16 @@ public class HazardReviewService(
             await db.SaveChangesAsync(cancellationToken);
         }
 
+        // The admin has now decided about what people said. After a repair, or when
+        // a closed hazard opens again, older answers say nothing about today.
+        if (next != current || request.StillThere)
+        {
+            var startsOver = next != current && (IsClosed(current) || IsClosed(next));
+            await db.HazardConfirmations
+                .Where(answer => answer.HazardId == id && (startsOver || !answer.StillThere))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         logger.LogInformation(
             "Admin {AdminId} reviewed hazard {HazardId}: {From} to {To}, category {CategoryId}, severity {Severity}.",
@@ -215,7 +245,42 @@ public class HazardReviewService(
             next,
             categoryId,
             severity);
+
+        if (next != current)
+        {
+            // The decision is saved, so people hear about it even if the admin has left.
+            await TellReportersAsync(id, next, CancellationToken.None);
+        }
+
         return ReviewStatus.Saved;
+    }
+
+    private static bool IsClosed(HazardStatus status) =>
+        !HazardMapService.Open.Contains(status);
+
+    /// <summary>One email for each person, about their own report.</summary>
+    private async Task TellReportersAsync(
+        Guid id,
+        HazardStatus status,
+        CancellationToken cancellationToken)
+    {
+        var reporters = await (
+            from report in db.HazardReports
+            join user in db.Users on report.ReporterId equals user.Id
+            where report.HazardId == id && user.EmailConfirmed && !user.IsSuspended
+            orderby report.Id
+            select new { user.Id, user.Email, user.FullName, report.Title })
+            .ToListAsync(cancellationToken);
+
+        foreach (var reporter in reporters.DistinctBy(reporter => reporter.Id))
+        {
+            var message = ReportStatusEmail.Create(
+                reporter.Email!, reporter.FullName, reporter.Title, status);
+            if (message is not null)
+            {
+                emails.Add(message);
+            }
+        }
     }
 
     public async Task<Stream?> OpenPhotoAsync(

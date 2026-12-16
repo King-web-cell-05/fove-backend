@@ -25,6 +25,9 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
     public FakeEmailService Email { get; } = new();
 
+    /// <summary>Emails that the real API sends in the background.</summary>
+    public FakeEmailQueue EmailQueue { get; } = new();
+
     public TestClock Clock { get; } = new();
 
     public FakeServer Weather { get; } = new();
@@ -63,6 +66,9 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IEmailService>();
             services.AddSingleton<IEmailService>(Email);
+
+            services.RemoveAll<IEmailQueue>();
+            services.AddSingleton<IEmailQueue>(EmailQueue);
 
             // The real clients, but talking to fake servers
             services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
@@ -138,6 +144,13 @@ public class TestClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => _now;
 
     public void Advance(TimeSpan by) => _now += by;
+}
+
+public class FakeEmailQueue : IEmailQueue
+{
+    public List<EmailMessage> Added { get; } = [];
+
+    public void Add(EmailMessage message) => Added.Add(message);
 }
 
 public class FakeEmailService : IEmailService

@@ -27,4 +27,6 @@ public class Hazard
     public List<HazardReport> Reports { get; set; } = [];
 
     public List<HazardStatusChange> StatusChanges { get; set; } = [];
+
+    public List<HazardConfirmation> Confirmations { get; set; } = [];
 }

@@ -58,11 +58,13 @@ This needs three things:
 | `POST /api/reports/{id}/photos` | 201, adds one photo. The request body is the image file itself |
 | `GET /api/reports/{id}/photos/{photoId}` | 200 with a JPEG from one of your own reports, or 404 |
 | `GET /api/hazards` | 200 with everyone's hazards in a map area. Needs `south`, `west`, `north`, `east`. Options: `categoryId`, `severity`, `stage` |
+| `GET /api/hazards/same` | 200 with open hazards of `categoryId` within 100 m of `latitude`, `longitude` |
+| `POST /api/hazards/{id}/confirmation` | 200, saves `stillThere` for the signed-in user. 409 if the hazard is resolved |
 | `GET /api/places/search?q=` | 200 with up to 6 places in Nigeria, or 503 |
 | `GET /api/places/name` | 200 with the road or area at `latitude`, `longitude`, or 503 |
 | `GET /api/places/photos` | 200 with photos of known places within 10 km, or 503 |
 | `GET /api/reports/counts` | 200 with the number of your own reports at each stage |
-| `GET /api/admin/hazards` | Admins only. 200 with hazards to review. Options: `stage` (`Waiting`, `Verified`, `Resolved`, `Rejected`), `page`, `pageSize` |
+| `GET /api/admin/hazards` | Admins only. 200 with hazards to review. Options: `stage` (`Waiting`, `MaybeFixed`, `Verified`, `Resolved`, `Rejected`), `page`, `pageSize` |
 | `GET /api/admin/hazards/counts` | Admins only. 200 with the number of hazards at each stage |
 | `GET /api/admin/hazards/{id}` | Admins only. 200 with every report, photo and status change of one hazard |
 | `POST /api/admin/hazards/{id}/review` | Admins only. 200 after a status change or correction, or 409 if it is not allowed or someone else was first |
@@ -106,6 +108,14 @@ A hazard is one real problem on a road, and can have several reports from differ
 - Status: `Submitted`, `UnderReview`, `FurtherInspection`, `Verified`, `InProgress`, `Resolved`, `Rejected`
 
 The server sets the reporter, and every new hazard starts as `Submitted`. Locations must fall inside a rough box around Nigeria. Each user can submit 30 reports an hour.
+
+### Several people, one hazard
+
+Before a report is sent, the website asks whether it is one of the open hazards of the same category within 100 m. If so, the report is sent with `hazardId` and joins that hazard. A person can report each hazard once.
+
+Anyone signed in can say whether a hazard is still there. When at least 3 people say it is fixed, and more than say it is still there, it is marked "may be fixed" and appears in the admin list `MaybeFixed`. The status only changes when an admin decides.
+
+Reporters get an email when their hazard is verified, under repair, resolved or rejected. These emails wait in memory, so a restart loses any that were not sent yet.
 
 ## Photos
 

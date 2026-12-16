@@ -32,4 +32,7 @@ public class CreateReportRequest
     [Required(ErrorMessage = "Choose a location.")]
     [Range(2.5, 15.0, ErrorMessage = "Choose a location in Nigeria.")]
     public double? Longitude { get; set; }
+
+    /// <summary>Set when the person says it is a hazard that is already known.</summary>
+    public Guid? HazardId { get; set; }
 }

@@ -31,13 +31,28 @@ public class ReportsController(
     [ProducesResponseType<ReportDetails>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Create(
         CreateReportRequest request,
         CancellationToken cancellationToken)
     {
-        var id = await reports.CreateAsync(request, UserId, cancellationToken);
-        if (id is null)
+        var result = await reports.CreateAsync(request, UserId, cancellationToken);
+        if (result.Status == CreateReportStatus.HazardNotAvailable)
+        {
+            return Problem(
+                detail: "That hazard was just closed or is too far from your pin. Please check again.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (result.Status == CreateReportStatus.AlreadyReported)
+        {
+            return Problem(
+                detail: "You already reported this hazard. You can follow it on your dashboard.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (result.Status == CreateReportStatus.UnknownCategory)
         {
             ModelState.AddModelError(
                 nameof(request.CategoryId),
@@ -47,8 +62,8 @@ public class ReportsController(
 
         return CreatedAtAction(
             nameof(Get),
-            new { id },
-            await reports.FindOwnAsync(id.Value, UserId, cancellationToken));
+            new { id = result.ReportId },
+            await reports.FindOwnAsync(result.ReportId, UserId, cancellationToken));
     }
 
     [HttpGet]

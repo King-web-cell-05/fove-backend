@@ -381,6 +381,27 @@ namespace fove_backend.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("fove_backend.Models.HazardConfirmation", b =>
+                {
+                    b.Property<Guid>("HazardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("StillThere")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("HazardId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("HazardConfirmations", (string)null);
+                });
+
             modelBuilder.Entity("fove_backend.Models.HazardReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -561,6 +582,21 @@ namespace fove_backend.Data.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("fove_backend.Models.HazardConfirmation", b =>
+                {
+                    b.HasOne("fove_backend.Models.Hazard", null)
+                        .WithMany("Confirmations")
+                        .HasForeignKey("HazardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("fove_backend.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("fove_backend.Models.HazardReport", b =>
                 {
                     b.HasOne("fove_backend.Models.Hazard", "Hazard")
@@ -604,6 +640,8 @@ namespace fove_backend.Data.Migrations
 
             modelBuilder.Entity("fove_backend.Models.Hazard", b =>
                 {
+                    b.Navigation("Confirmations");
+
                     b.Navigation("Reports");
 
                     b.Navigation("StatusChanges");

@@ -38,7 +38,8 @@ public sealed class HazardMapTests : IDisposable
 
         // The exact list of fields, so that adding a private one fails this test
         Assert.Equal(
-            ["id", "category", "severity", "stage", "roadName", "latitude", "longitude", "reportedAt", "ownReportId"],
+            ["id", "category", "severity", "stage", "roadName", "latitude", "longitude", "reportedAt", "ownReportId",
+                "reportCount", "stillThere", "gone", "mayBeFixed", "myAnswer"],
             forBola.EnumerateObject().Select(property => property.Name));
 
         var forAda = Assert.Single((await Map(ada)).GetProperty("hazards").EnumerateArray());

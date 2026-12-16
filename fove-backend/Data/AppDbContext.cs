@@ -20,6 +20,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<ReportPhoto> ReportPhotos => Set<ReportPhoto>();
 
+    public DbSet<HazardConfirmation> HazardConfirmations => Set<HazardConfirmation>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -145,6 +147,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasOne<HazardReport>()
                 .WithMany(report => report.Photos)
                 .HasForeignKey(photo => photo.ReportId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<HazardConfirmation>(entity =>
+        {
+            entity.ToTable("HazardConfirmations");
+
+            // One answer per person for each hazard
+            entity.HasKey(answer => new { answer.HazardId, answer.UserId });
+
+            entity.HasOne<Hazard>()
+                .WithMany(hazard => hazard.Confirmations)
+                .HasForeignKey(answer => answer.HazardId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(answer => answer.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
