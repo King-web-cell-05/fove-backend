@@ -116,6 +116,7 @@ public sealed class SecurityTests : IDisposable
 
         Assert.Equal(
             [
+                "/health",
                 "api/auth/forgot-password",
                 "api/auth/login",
                 "api/auth/logout",

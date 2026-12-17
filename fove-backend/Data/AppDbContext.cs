@@ -1,5 +1,6 @@
 ﻿
 using fove_backend.Models;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -7,10 +8,13 @@ using Microsoft.EntityFrameworkCore;
 namespace fove_backend.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options)
-    : IdentityDbContext<ApplicationUser>(options)
+    : IdentityDbContext<ApplicationUser>(options), IDataProtectionKeyContext
 {
     public DbSet<EmailVerificationCode> EmailVerificationCodes =>
         Set<EmailVerificationCode>();
+
+    /// <summary>The keys that protect login cookies, used online.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public DbSet<HazardCategory> HazardCategories => Set<HazardCategory>();
 

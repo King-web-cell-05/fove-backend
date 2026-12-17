@@ -89,7 +89,7 @@ public class ReportPhotoService(
                     other => other.ReportId == reportId,
                     cancellationToken) >= MaxPhotosPerReport)
             {
-                storage.Delete(photo.Id);
+                await storage.DeleteAsync(photo.Id);
                 return new AddPhotoResult(AddPhotoStatus.LimitReached);
             }
 
@@ -99,7 +99,7 @@ public class ReportPhotoService(
         }
         catch
         {
-            storage.Delete(photo.Id);
+            await storage.DeleteAsync(photo.Id);
             throw;
         }
 
@@ -121,6 +121,6 @@ public class ReportPhotoService(
                 && report.Photos.Any(photo => photo.Id == photoId),
             cancellationToken);
 
-        return allowed ? storage.OpenRead(photoId) : null;
+        return allowed ? await storage.OpenReadAsync(photoId, cancellationToken) : null;
     }
 }

@@ -15,8 +15,9 @@ public class PhotoProcessor
     private const long MaxPixels = 50_000_000;
     private const int JpegQuality = 85;
 
-    // A large photo needs about 200 MB while open, so only two at a time.
-    private readonly SemaphoreSlim _slots = new(2);
+    // A large photo needs about 200 MB while open, and small servers have 512 MB,
+    // so one at a time.
+    private readonly SemaphoreSlim _slots = new(1);
 
     /// <summary>Returns null when the data is not a complete, supported image.</summary>
     public async Task<ProcessedPhoto?> ProcessAsync(

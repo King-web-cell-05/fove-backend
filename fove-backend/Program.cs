@@ -13,6 +13,7 @@ using fove_backend.Services.Places;
 using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,17 @@ var connectionString = builder.Configuration
     .GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException(
         "Database connection string was not configured.");
+
+if (!builder.Environment.IsDevelopment())
+{
+    connectionString = OnlineSetup.ConnectionString(connectionString);
+
+    // These keys protect login cookies. Servers online lose their files at every
+    // restart, which would sign everyone out, so keep the keys in the database.
+    builder.Services.AddDataProtection()
+        .SetApplicationName("fove-backend")
+        .PersistKeysToDbContext<AppDbContext>();
+}
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -106,7 +118,24 @@ builder.Services.AddScoped<PasswordResetService>();
 builder.Services.AddScoped<HazardReportService>();
 builder.Services.AddScoped<ReportPhotoService>();
 builder.Services.AddSingleton<PhotoProcessor>();
-builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
+if (builder.Configuration["PhotoStorage:SupabaseUrl"] is { Length: > 0 } supabaseUrl)
+{
+    builder.Services
+        .AddHttpClient<IPhotoStorage, SupabasePhotoStorage>(client =>
+        {
+            client.BaseAddress = new Uri(supabaseUrl.Trim());
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add(
+                "apikey",
+                builder.Configuration["PhotoStorage:SupabaseKey"]?.Trim());
+        })
+        .RedactLoggedHeaders(["apikey"]);
+}
+else
+{
+    builder.Services.AddSingleton<IPhotoStorage, LocalPhotoStorage>();
+}
+
 builder.Services.AddScoped<HazardMapService>();
 builder.Services.AddScoped<HazardCrowdService>();
 builder.Services.AddScoped<HazardReviewService>();
@@ -311,8 +340,15 @@ if (isAdminCommand)
         Console.Out);
 }
 
+if (app.Environment.IsProduction())
+{
+    OnlineSetup.CheckSettings(app.Configuration);
+    await OnlineSetup.RunAsync(app);
+}
+
 // HTTP pipeline
 app.UseExceptionHandler();
+app.UseWebsiteOnly();
 app.UseStatusCodePages();
 
 // Swagger UI - Development only
@@ -329,13 +365,6 @@ if (app.Environment.IsDevelopment())
         options.RoutePrefix = "swagger";
         options.DocumentTitle = "FOVE Road Sense API Documentation";
     });
-}
-
-// Local development runs over HTTP.
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHsts();
-    app.UseHttpsRedirection();
 }
 
 // Answers hold personal details, so nothing may be kept unless an endpoint allows it.
@@ -366,6 +395,9 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Lets the host see that the API is running
+app.MapGet(WebsiteOnly.HealthPath, () => "OK").AllowAnonymous();
 
 app.Run();
 return 0;

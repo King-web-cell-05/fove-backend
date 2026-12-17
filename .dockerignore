@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/App_Data/
+**/*.user
+**/appsettings.Development.json
+**/.env*
+.git/
+.github/
+.vs/
+fove-backend.Tests/

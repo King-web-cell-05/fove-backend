@@ -1,15 +1,12 @@
 namespace fove_backend.Services.Photos;
 
-/// <summary>
-/// Where photo files live. Replace the local version with cloud storage later
-/// without changing the rest of the API.
-/// </summary>
+/// <summary>Where photo files live: a local folder, or Supabase online.</summary>
 public interface IPhotoStorage
 {
     Task SaveAsync(Guid photoId, byte[] jpeg, CancellationToken cancellationToken);
 
     /// <summary>Returns null when the file is missing.</summary>
-    Stream? OpenRead(Guid photoId);
+    Task<Stream?> OpenReadAsync(Guid photoId, CancellationToken cancellationToken);
 
-    void Delete(Guid photoId);
+    Task DeleteAsync(Guid photoId);
 }

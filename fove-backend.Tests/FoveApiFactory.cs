@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using fove_backend.Data;
 using fove_backend.Services.Email;
+using fove_backend.Services.Photos;
 using fove_backend.Services.Places;
 using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
@@ -42,6 +43,12 @@ public class FoveApiFactory : WebApplicationFactory<Program>
 
     public int AuthRequestsPerMinute { get; init; } = 1000;
 
+    /// <summary>Extra settings, as a server would give them.</summary>
+    public Dictionary<string, string> Settings { get; init; } = [];
+
+    /// <summary>Stands in for Supabase when Settings switch it on.</summary>
+    public HttpMessageHandler? PhotoServer { get; init; }
+
     public string PhotoFolder { get; } =
         Path.Combine(Path.GetTempPath(), $"fove-tests-{Guid.NewGuid():N}");
 
@@ -56,8 +63,19 @@ public class FoveApiFactory : WebApplicationFactory<Program>
             "RateLimiting:AuthRequestsPerMinute",
             AuthRequestsPerMinute.ToString());
 
+        foreach (var (name, value) in Settings)
+        {
+            builder.UseSetting(name, value);
+        }
+
         builder.ConfigureServices(services =>
         {
+            if (PhotoServer is not null)
+            {
+                services.AddHttpClient<IPhotoStorage, SupabasePhotoStorage>()
+                    .ConfigurePrimaryHttpMessageHandler(() => PhotoServer);
+            }
+
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options => options

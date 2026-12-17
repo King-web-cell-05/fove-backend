@@ -1,0 +1,32 @@
+# Tells Render how to run the API. Render asks for every "sync: false" value, so
+# secrets never go in this file. Never replace one with a real value here.
+services:
+  - type: web
+    runtime: docker
+    name: foveroadsense-api
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      # Adds new tables and columns when a new version starts
+      - key: Database__UpdateOnStart
+        value: "true"
+      - key: PhotoStorage__SupabaseUrl
+        sync: false
+      - key: PhotoStorage__SupabaseKey
+        sync: false
+      - key: Brevo__ApiKey
+        sync: false
+      - key: Brevo__SenderName
+        sync: false
+      - key: Brevo__SenderEmail
+        sync: false
+      - key: EmailVerification__HashKey
+        generateValue: true
+      # Copy this one to the website as API_PROXY_KEY
+      - key: Website__ProxyKey
+        generateValue: true
+      - key: Admin__FirstEmail
+        sync: false

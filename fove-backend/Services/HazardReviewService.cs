@@ -290,6 +290,6 @@ public class HazardReviewService(
         await db.HazardReports.AnyAsync(
             report => report.HazardId == id && report.Photos.Any(photo => photo.Id == photoId),
             cancellationToken)
-            ? storage.OpenRead(photoId)
+            ? await storage.OpenReadAsync(photoId, cancellationToken)
             : null;
 }

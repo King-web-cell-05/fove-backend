@@ -118,7 +118,24 @@ Registering, and signing in before the email is verified, return an `ownerToken`
 - Answers are sent with `Cache-Control: no-store`.
 - Emails to unverified addresses never contain text that a user typed.
 - Migrations switch on row level security for every table, so a host such as Supabase cannot open them to the internet by itself. Do the same for each new table.
-- For real use, connect with a database user that is not a superuser, and set `AllowedHosts` and `Cors:Origins` to the real addresses. Behind a proxy, set up forwarded headers first, or all visitors share one sign-in limit.
+- Online, the API answers only requests that carry `Website:ProxyKey`, which the website adds. The website also says which address the visitor has, so each visitor has their own sign-in limit.
+- Online, connect with a database user that is not a superuser.
+
+## Hosting
+
+`Dockerfile` builds the API for any container host. `render.yaml` sets it up on Render, which asks for the secrets. The API stops at once, and names the missing setting, when one of the required ones is empty.
+
+| Setting | Needed | Purpose |
+|---|---|---|
+| `ConnectionStrings__DefaultConnection` | Yes | `Host=...;Port=5432;Database=postgres;Username=...;Password=...`. For Supabase, use the session pooler |
+| `EmailVerification__HashKey` | Yes | Render creates it |
+| `Website__ProxyKey` | Yes | Render creates it. Give the website the same value as `API_PROXY_KEY` |
+| `PhotoStorage__SupabaseUrl`, `PhotoStorage__SupabaseKey` | Yes | Photos go to a private Supabase bucket named `report-photos`. Use a secret key |
+| `Brevo__ApiKey`, `Brevo__SenderName`, `Brevo__SenderEmail` | Yes | Sending email |
+| `Database__UpdateOnStart` | No | `true` applies new migrations when the API starts |
+| `Admin__FirstEmail` | No | Makes this verified account an admin at the next start, only while there is no admin |
+
+The keys that protect login cookies are kept in the database, so a restart signs nobody out. `GET /health` answers without a key, for the host.
 
 ## Sessions
 

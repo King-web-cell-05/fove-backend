@@ -19,17 +19,19 @@ public class LocalPhotoStorage(IConfiguration configuration, IHostEnvironment en
         return File.WriteAllBytesAsync(PathFor(photoId), jpeg, cancellationToken);
     }
 
-    public Stream? OpenRead(Guid photoId)
+    public Task<Stream?> OpenReadAsync(Guid photoId, CancellationToken cancellationToken)
     {
         var path = PathFor(photoId);
-        return File.Exists(path) ? File.OpenRead(path) : null;
+        return Task.FromResult<Stream?>(File.Exists(path) ? File.OpenRead(path) : null);
     }
 
-    public void Delete(Guid photoId)
+    public Task DeleteAsync(Guid photoId)
     {
         if (Directory.Exists(_folder))
         {
             File.Delete(PathFor(photoId));
         }
+
+        return Task.CompletedTask;
     }
 }
