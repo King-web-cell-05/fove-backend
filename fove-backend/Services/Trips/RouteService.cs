@@ -74,7 +74,7 @@ public class RouteService(
         }
         catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))
         {
-            logger.LogWarning("A route could not be fetched: {Reason}.", exception.GetType().Name);
+            logger.LogWarning("A route could not be fetched: {Reason}.", PlaceJson.Reason(exception));
             return new RouteResult(RouteStatus.Unavailable);
         }
     }

@@ -135,7 +135,7 @@ public class PlaceSearchService(
         }
         catch (Exception exception) when (PlaceJson.IsFailure(exception, cancellationToken))
         {
-            logger.LogWarning("Places could not be fetched: {Reason}.", exception.GetType().Name);
+            logger.LogWarning("Places could not be fetched: {Reason}.", PlaceJson.Reason(exception));
             return null;
         }
     }
@@ -166,6 +166,12 @@ internal static class PlaceJson
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
+
+    /// <summary>For the log. Shows if a service refused us (403, 429) or did not answer.</summary>
+    public static string Reason(Exception exception) =>
+        exception is HttpRequestException { StatusCode: { } status }
+            ? $"it answered {(int)status}"
+            : exception.GetType().Name;
 
     public static bool IsFailure(Exception exception, CancellationToken cancellationToken) =>
         exception is HttpRequestException or JsonException

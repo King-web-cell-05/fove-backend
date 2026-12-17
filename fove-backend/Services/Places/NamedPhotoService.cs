@@ -78,7 +78,7 @@ public partial class NamedPhotoService(
         {
             logger.LogWarning(
                 "Named photos could not be fetched: {Reason}.",
-                exception.GetType().Name);
+                PlaceJson.Reason(exception));
             return null;
         }
     }

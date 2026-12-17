@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using fove_backend.DTOs.Weather;
+using fove_backend.Services.Places;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace fove_backend.Services.Weather;
@@ -68,7 +69,7 @@ public class OpenMeteoWeatherService(
         {
             logger.LogWarning(
                 "Weather could not be fetched: {Reason}.",
-                exception.GetType().Name);
+                PlaceJson.Reason(exception));
             return null;
         }
     }

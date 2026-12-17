@@ -154,7 +154,12 @@ builder.Services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>(client 
 
 // Place names and photos
 builder.Services.AddHttpClient<PlaceSearchService>((services, client) =>
-    SetUpPlaceClient(services, client, "https://photon.komoot.io/"));
+{
+    SetUpPlaceClient(services, client, "https://photon.komoot.io/");
+
+    // People wait for this while typing. The website has another way after 5 seconds.
+    client.Timeout = TimeSpan.FromSeconds(4);
+});
 
 builder.Services.AddHttpClient<PlacePhotoService>((services, client) =>
     SetUpPlaceClient(services, client, "https://en.wikipedia.org/"));

@@ -41,7 +41,7 @@ public class PlacePhotoService(
         {
             logger.LogWarning(
                 "Place photos could not be fetched: {Reason}.",
-                exception.GetType().Name);
+                PlaceJson.Reason(exception));
             return null;
         }
     }
