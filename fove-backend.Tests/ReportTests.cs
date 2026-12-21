@@ -198,14 +198,4 @@ public sealed class ReportTests : IDisposable
             (await ada.PostAsJsonAsync("/api/reports", Valid())).StatusCode);
         await Submit(bola);
     }
-
-    [Fact]
-    public async Task The_database_refuses_to_delete_a_user_who_has_reports()
-    {
-        await Submit(await SignedIn());
-
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            _api.QueryAsync(db => db.Users.ExecuteDeleteAsync()));
-        Assert.Equal(1, await HazardCount());
-    }
 }

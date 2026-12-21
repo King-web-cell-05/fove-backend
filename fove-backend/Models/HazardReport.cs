@@ -12,7 +12,8 @@ public class HazardReport
 
     public Hazard Hazard { get; set; } = null!;
 
-    public string ReporterId { get; set; } = string.Empty;
+    /// <summary>Null once the person has deleted their account.</summary>
+    public string? ReporterId { get; set; }
 
     public string Title { get; set; } = string.Empty;
 

@@ -81,7 +81,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         // Hazard configuration. Restrict means the database refuses to delete a
-        // category or user that hazard records still depend on.
+        // category that is still used. SetNull keeps hazard records without a name
+        // when someone deletes their account.
         builder.Entity<HazardCategory>(entity =>
         {
             entity.ToTable("HazardCategories");
@@ -144,7 +145,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasOne<ApplicationUser>()
                 .WithMany()
                 .HasForeignKey(report => report.ReporterId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<ReportPhoto>(entity =>
@@ -188,7 +189,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasOne<ApplicationUser>()
                 .WithMany()
                 .HasForeignKey(change => change.ChangedById)
-                .OnDelete(DeleteBehavior.Restrict);
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 

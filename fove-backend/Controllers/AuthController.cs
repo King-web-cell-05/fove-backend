@@ -16,6 +16,7 @@ public class AuthController(
     EmailVerificationService verification,
     LoginService loginService,
     PasswordResetService passwordReset,
+    AccountDeletionService deletion,
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager) : ControllerBase
 {
@@ -221,6 +222,59 @@ public class AuthController(
     {
         var user = await userManager.GetUserAsync(User);
         return user is null ? Unauthorized() : Ok(await ToResponseAsync(user));
+    }
+
+    /// <summary>
+    /// Deletes the account of the signed-in user, never someone else's. The password
+    /// is asked again, so an unlocked phone is not enough.
+    /// </summary>
+    [HttpPost("delete-account")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> DeleteAccount(DeleteAccountRequest request)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        switch (await deletion.DeleteAsync(user, request.Password))
+        {
+            case DeleteAccountStatus.Deleted:
+                await signInManager.SignOutAsync();
+                return NoContent();
+
+            case DeleteAccountStatus.WrongPassword:
+                ModelState.AddModelError(
+                    nameof(request.Password),
+                    "That password is not correct.");
+                return ValidationProblem(ModelState);
+
+            case DeleteAccountStatus.LockedOut:
+                return Problem(
+                    detail: "Too many failed attempts. Please wait 5 minutes and try again.",
+                    statusCode: StatusCodes.Status429TooManyRequests);
+
+            case DeleteAccountStatus.IsAdmin:
+                return Problem(
+                    detail: "Admin accounts can't be deleted here. The admin role has to be removed on the server first.",
+                    statusCode: StatusCodes.Status409Conflict);
+
+            case DeleteAccountStatus.Suspended:
+                return Problem(
+                    detail: "This account is suspended. Contact an administrator for help.",
+                    statusCode: StatusCodes.Status409Conflict);
+
+            default:
+                return Problem(
+                    detail: "Your account was not deleted, because it changed at the same moment. Please try again.",
+                    statusCode: StatusCodes.Status409Conflict);
+        }
     }
 
     private async Task<CurrentUserResponse> ToResponseAsync(ApplicationUser user) =>

@@ -77,6 +77,7 @@ This needs three things:
 | `POST /api/auth/login` | 200, sets the `fove.session` cookie |
 | `POST /api/auth/logout` | 204, removes the cookie |
 | `GET /api/auth/me` | 200 with the signed-in user, or 401 |
+| `POST /api/auth/delete-account` | 204 after deleting the signed-in account for good. Needs its `password`. 400 when that is wrong, 409 for admins and suspended accounts |
 | `GET /api/reports/categories` | 200 with the hazard categories, no sign-in needed |
 | `POST /api/reports` | 201, submits a hazard report |
 | `GET /api/reports` | 200 with your own reports, newest first. Options: `page`, `pageSize` (up to 100), `status` |
@@ -140,6 +141,10 @@ The keys that protect login cookies are kept in the database, so a restart signs
 ## Sessions
 
 Sessions use an HTTP-only cookie and end after 7 days without activity. Without "Remember me" the cookie is removed when the browser closes. Five wrong passwords lock sign-in for 5 minutes. Suspending an account or changing its security stamp ends existing sessions within a minute.
+
+## Deleting an account
+
+People delete their own account with their password. Wrong passwords count towards the sign-in lock. The user row, codes, roles and "Still there?" answers are removed, and a notice is sent by email. Hazards, reports, photos and the status history stay, but `ReporterId` and `ChangedById` become empty, so nothing links them to the person. Admins must lose the role first, so the last admin can't vanish by accident.
 
 ## Admins
 

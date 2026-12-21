@@ -8,7 +8,8 @@ public class HazardStatusChange
 
     public HazardStatus Status { get; set; }
 
-    public string ChangedById { get; set; } = string.Empty;
+    /// <summary>Null once the person has deleted their account.</summary>
+    public string? ChangedById { get; set; }
 
     public DateTimeOffset ChangedAt { get; set; }
 }

@@ -445,7 +445,6 @@ namespace fove_backend.Data.Migrations
                         .HasColumnType("double precision");
 
                     b.Property<string>("ReporterId")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<string>("Severity")
@@ -483,7 +482,6 @@ namespace fove_backend.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ChangedById")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<Guid>("HazardId")
@@ -628,8 +626,7 @@ namespace fove_backend.Data.Migrations
                     b.HasOne("fove_backend.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("ReporterId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Hazard");
                 });
@@ -639,8 +636,7 @@ namespace fove_backend.Data.Migrations
                     b.HasOne("fove_backend.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("ChangedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("fove_backend.Models.Hazard", null)
                         .WithMany("StatusChanges")

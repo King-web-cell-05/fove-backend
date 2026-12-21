@@ -80,14 +80,17 @@ public record ReviewDetails(
     int Gone,
     bool MayBeFixed);
 
-/// <summary>What one person sent. It never changes, also not after corrections.</summary>
+/// <summary>
+/// What one person sent. It never changes, also not after corrections. The name is
+/// null when that person deleted their account.
+/// </summary>
 public record ReviewReport(
     Guid Id,
     string Title,
     string Description,
     HazardSeverity Severity,
-    string ReporterName,
+    string? ReporterName,
     DateTimeOffset CreatedAt,
     IReadOnlyList<PhotoResponse> Photos);
 
-public record ReviewChange(HazardStatus Status, string ChangedBy, DateTimeOffset ChangedAt);
+public record ReviewChange(HazardStatus Status, string? ChangedBy, DateTimeOffset ChangedAt);

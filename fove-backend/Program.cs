@@ -113,6 +113,7 @@ builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<PasswordResetService>();
+builder.Services.AddScoped<AccountDeletionService>();
 
 // Hazard reporting
 builder.Services.AddScoped<HazardReportService>();

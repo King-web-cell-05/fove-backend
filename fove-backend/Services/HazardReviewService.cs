@@ -134,7 +134,7 @@ public class HazardReviewService(
                         db.Users
                             .Where(user => user.Id == report.ReporterId)
                             .Select(user => user.FullName)
-                            .First(),
+                            .FirstOrDefault(),
                         report.CreatedAt,
                         report.Photos
                             .OrderBy(photo => photo.Id)
@@ -148,7 +148,7 @@ public class HazardReviewService(
                         db.Users
                             .Where(user => user.Id == change.ChangedById)
                             .Select(user => user.FullName)
-                            .First(),
+                            .FirstOrDefault(),
                         change.ChangedAt))
                     .ToList(),
                 Array.Empty<HazardStatus>(),
