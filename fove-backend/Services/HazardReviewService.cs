@@ -22,6 +22,8 @@ public class HazardReviewService(
     AppDbContext db,
     IPhotoStorage storage,
     IEmailQueue emails,
+    IHazardNewsQueue news,
+    ReporterTrustService trust,
     TimeProvider clock,
     ILogger<HazardReviewService> logger)
 {
@@ -86,10 +88,17 @@ public class HazardReviewService(
             : db.Hazards.Where(hazard => statuses.Contains(hazard.Status));
         var totalCount = await hazards.CountAsync(cancellationToken);
 
-        // Version 7 ids begin with the creation time. Whoever waits longest is
-        // first in the queue, everything else is newest first.
+        var trusted = query.Stage == ReviewStage.Waiting
+            ? await trust.FindTrustedAsync(cancellationToken)
+            : [];
+
+        // Version 7 ids begin with the creation time. In the queue, reports from trusted
+        // people come first and then whoever waits longest. Everything else is newest first.
         hazards = query.Stage == ReviewStage.Waiting
-            ? hazards.OrderBy(hazard => hazard.Id)
+            ? hazards
+                .OrderByDescending(hazard =>
+                    hazard.Reports.Any(report => trusted.Contains(report.ReporterId!)))
+                .ThenBy(hazard => hazard.Id)
             : hazards.OrderByDescending(hazard => hazard.Id);
 
         var items = await hazards
@@ -98,12 +107,14 @@ public class HazardReviewService(
             .Select(hazard => new ReviewSummary(
                 hazard.Id,
                 hazard.Reports.OrderBy(report => report.Id).Select(report => report.Title).First(),
+                hazard.CategoryId,
                 hazard.Category.Name,
                 hazard.Severity,
                 hazard.Status,
                 hazard.RoadName,
                 hazard.Reports.SelectMany(report => report.Photos).Count(),
                 hazard.Reports.Count,
+                hazard.Reports.Any(report => trusted.Contains(report.ReporterId!)),
                 hazard.CreatedAt))
             .ToListAsync(cancellationToken);
 
@@ -136,10 +147,12 @@ public class HazardReviewService(
                             .Select(user => user.FullName)
                             .FirstOrDefault(),
                         report.CreatedAt,
+                        report.SeenAt,
                         report.Photos
                             .OrderBy(photo => photo.Id)
                             .Select(photo => new PhotoResponse(photo.Id, photo.Width, photo.Height))
-                            .ToList()))
+                            .ToList(),
+                        null))
                     .ToList(),
                 hazard.StatusChanges
                     .OrderBy(change => change.Id)
@@ -158,8 +171,24 @@ public class HazardReviewService(
             .AsSplitQuery()
             .SingleOrDefaultAsync(cancellationToken);
 
-        return hazard is null ? null : hazard with
+        if (hazard is null)
         {
+            return null;
+        }
+
+        var reporters = await db.HazardReports
+            .Where(report => report.HazardId == id && report.ReporterId != null)
+            .ToDictionaryAsync(report => report.Id, report => report.ReporterId!, cancellationToken);
+        var levels = await trust.FindAsync([.. reporters.Values], cancellationToken);
+
+        return hazard with
+        {
+            Reports = [.. hazard.Reports.Select(report => report with
+            {
+                Trust = reporters.TryGetValue(report.Id, out var reporterId)
+                    ? levels.GetValueOrDefault(reporterId)
+                    : null
+            })],
             NextStatuses = NextAfter(hazard.Status),
             MayBeFixed = HazardMapService.Open.Contains(hazard.Status)
                 && HazardCrowdService.MayBeFixed(hazard.StillThere, hazard.Gone)
@@ -250,6 +279,7 @@ public class HazardReviewService(
         {
             // The decision is saved, so people hear about it even if the admin has left.
             await TellReportersAsync(id, next, CancellationToken.None);
+            news.Add(new HazardNews(id));
         }
 
         return ReviewStatus.Saved;

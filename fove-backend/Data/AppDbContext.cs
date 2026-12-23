@@ -26,9 +26,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<HazardConfirmation> HazardConfirmations => Set<HazardConfirmation>();
 
+    public DbSet<SavedPlace> SavedPlaces => Set<SavedPlace>();
+
+    public DbSet<SavedTrip> SavedTrips => Set<SavedTrip>();
+
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        ConfigurePersonal(builder);
 
         // Application user configuration
         builder.Entity<ApplicationUser>(entity =>
@@ -110,6 +117,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.Property(hazard => hazard.Severity).HasConversion<string>().HasMaxLength(20);
             entity.Property(hazard => hazard.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(hazard => hazard.RoadName).HasMaxLength(200);
+            entity.Property(hazard => hazard.State).HasMaxLength(60);
 
             entity.HasOne(hazard => hazard.Category)
                 .WithMany()
@@ -136,6 +144,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
             // One report per person for each hazard, also when requests arrive together
             entity.HasIndex(report => new { report.HazardId, report.ReporterId }).IsUnique();
+
+            // The same report sent twice, for example after a lost answer
+            entity.HasIndex(report => new { report.ReporterId, report.ClientId }).IsUnique();
 
             entity.HasOne(report => report.Hazard)
                 .WithMany(hazard => hazard.Reports)
@@ -190,6 +201,51 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .WithMany()
                 .HasForeignKey(change => change.ChangedById)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+    }
+
+    /// <summary>Private to one person, and gone when their account is deleted.</summary>
+    private static void ConfigurePersonal(ModelBuilder builder)
+    {
+        builder.Entity<SavedPlace>(entity =>
+        {
+            entity.ToTable("SavedPlaces");
+            entity.Property(place => place.Label).HasMaxLength(40);
+            entity.Property(place => place.PlaceName).HasMaxLength(200);
+            entity.HasIndex(place => new { place.UserId, place.Label }).IsUnique();
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(place => place.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SavedTrip>(entity =>
+        {
+            entity.ToTable("SavedTrips");
+            entity.Property(trip => trip.Name).HasMaxLength(100);
+            entity.Property(trip => trip.FromName).HasMaxLength(200);
+            entity.Property(trip => trip.ToName).HasMaxLength(200);
+            entity.Property(trip => trip.Mode).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(trip => new { trip.UserId, trip.Name }).IsUnique();
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(trip => trip.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PushDevice>(entity =>
+        {
+            entity.ToTable("PushDevices");
+            entity.Property(device => device.Endpoint).HasMaxLength(1000);
+            entity.Property(device => device.P256dh).HasMaxLength(100);
+            entity.Property(device => device.Auth).HasMaxLength(40);
+
+            // One device belongs to whoever switched on alerts there last
+            entity.HasIndex(device => device.Endpoint).IsUnique();
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(device => device.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

@@ -27,5 +27,11 @@ public class HazardReport
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>Set when the report waited on the phone for a network.</summary>
+    public DateTimeOffset? SeenAt { get; set; }
+
+    /// <summary>Chosen by the phone, so that sending the same report twice saves it once.</summary>
+    public Guid? ClientId { get; set; }
+
     public List<ReportPhoto> Photos { get; set; } = [];
 }

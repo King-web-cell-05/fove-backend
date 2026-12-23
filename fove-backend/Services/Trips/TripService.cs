@@ -14,7 +14,7 @@ public class TripService(
     TimeProvider clock)
 {
     // Pins are placed by hand, so a hazard is rarely exactly on the line
-    private const double BesideKm = 0.075;
+    public const double BesideKm = 0.075;
     private const int MaxHazardsChecked = 5000;
 
     public async Task<(RouteStatus Status, TripResponse? Trip)> PlanAsync(

@@ -1,8 +1,10 @@
 using System.Text.RegularExpressions;
 using fove_backend.Data;
+using fove_backend.Services;
 using fove_backend.Services.Email;
 using fove_backend.Services.Photos;
 using fove_backend.Services.Places;
+using fove_backend.Services.Push;
 using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Hosting;
@@ -40,6 +42,12 @@ public class FoveApiFactory : WebApplicationFactory<Program>
     public FakeServer NamedPhotos { get; } = new();
 
     public FakeServer Routes { get; } = new();
+
+    /// <summary>Stands in for Google, Apple and the others.</summary>
+    public FakeServer Push { get; } = new();
+
+    /// <summary>Hazards that the real API looks at in the background.</summary>
+    public FakeNewsQueue News { get; } = new();
 
     public int AuthRequestsPerMinute { get; init; } = 1000;
 
@@ -88,6 +96,9 @@ public class FoveApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IEmailQueue>();
             services.AddSingleton<IEmailQueue>(EmailQueue);
 
+            services.RemoveAll<IHazardNewsQueue>();
+            services.AddSingleton<IHazardNewsQueue>(News);
+
             // The real clients, but talking to fake servers
             services.AddHttpClient<IWeatherService, OpenMeteoWeatherService>()
                 .ConfigurePrimaryHttpMessageHandler(() => Weather);
@@ -99,6 +110,8 @@ public class FoveApiFactory : WebApplicationFactory<Program>
                 .ConfigurePrimaryHttpMessageHandler(() => NamedPhotos);
             services.AddHttpClient<RouteService>()
                 .ConfigurePrimaryHttpMessageHandler(() => Routes);
+            services.AddHttpClient<PushSender>()
+                .ConfigurePrimaryHttpMessageHandler(() => Push);
 
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
@@ -130,6 +143,8 @@ public class FakeServer : HttpMessageHandler
 {
     public List<string> Requests { get; } = [];
 
+    public List<byte[]> Bodies { get; } = [];
+
     public Func<HttpResponseMessage> Respond { get; set; } =
         () => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError);
 
@@ -146,12 +161,15 @@ public class FakeServer : HttpMessageHandler
         };
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         Requests.Add(request.RequestUri!.AbsoluteUri);
-        return Task.FromResult(Respond());
+        Bodies.Add(request.Content is null
+            ? []
+            : await request.Content.ReadAsByteArrayAsync(cancellationToken));
+        return Respond();
     }
 }
 
@@ -162,6 +180,13 @@ public class TestClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => _now;
 
     public void Advance(TimeSpan by) => _now += by;
+}
+
+public class FakeNewsQueue : IHazardNewsQueue
+{
+    public List<HazardNews> Added { get; } = [];
+
+    public void Add(HazardNews news) => Added.Add(news);
 }
 
 public class FakeEmailQueue : IEmailQueue

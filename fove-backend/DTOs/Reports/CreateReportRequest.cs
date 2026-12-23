@@ -35,4 +35,10 @@ public class CreateReportRequest
 
     /// <summary>Set when the person says it is a hazard that is already known.</summary>
     public Guid? HazardId { get; set; }
+
+    /// <summary>Sent again with the same value, a report is saved only once.</summary>
+    public Guid? ClientId { get; set; }
+
+    /// <summary>When it was seen, for a report that waited for a network.</summary>
+    public DateTimeOffset? SeenAt { get; set; }
 }

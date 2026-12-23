@@ -118,6 +118,19 @@ public class PlaceSearchService(
         return town;
     }
 
+    /// <summary>The Nigerian state around a spot, or null when unknown.</summary>
+    public async Task<string?> StateAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken)
+    {
+        var lat = latitude.ToString("F4", CultureInfo.InvariantCulture);
+        var lng = longitude.ToString("F4", CultureInfo.InvariantCulture);
+        var features = await FetchAsync($"reverse?lat={lat}&lon={lng}&lang=en", cancellationToken);
+        var place = features?.FirstOrDefault()?.Properties;
+        return place?.Countrycode == "NG" ? NigerianStates.Find(place.State) : null;
+    }
+
     private static string Describe(Properties place, string name) =>
         string.Join(", ", new[] { place.Street, place.District, place.City, place.State }
             .Where(part => !string.IsNullOrWhiteSpace(part) && part != name)

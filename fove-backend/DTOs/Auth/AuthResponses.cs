@@ -11,7 +11,9 @@ public record ResendVerificationResponse(int RetryAfterSeconds);
 
 public record MessageResponse(string Message);
 
+/// <param name="Id">Keeps reports that wait on a phone apart from those of other people.</param>
 public record CurrentUserResponse(
+    string Id,
     string FullName,
     string Email,
     IReadOnlyList<string> Roles);

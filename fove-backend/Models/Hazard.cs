@@ -18,6 +18,12 @@ public class Hazard
 
     public string? RoadName { get; set; }
 
+    /// <summary>The Nigerian state, filled in shortly after the report. Null when unknown.</summary>
+    public string? State { get; set; }
+
+    /// <summary>When people with this hazard on their saved route were told. Only once.</summary>
+    public DateTimeOffset? AlertedAt { get; set; }
+
     public double Latitude { get; set; }
 
     public double Longitude { get; set; }

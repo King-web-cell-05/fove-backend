@@ -19,6 +19,8 @@
 - **Hazards:** reports with photos, joining duplicates, confirmations by other drivers, and a review process with full history.
 - **Trips:** routes with turns, hazards and weather on the way, for five ways of travelling.
 - **Places:** search, names, photos and weather, so the website never needs a key.
+- **Saved places and trips**, with push alerts about new hazards on a saved route.
+- **Admin tools:** how often each reporter was right, the worst roads, hazards by state and repair times.
 
 | Folder | Contents |
 |---|---|
@@ -102,6 +104,16 @@ This needs three things:
 | `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
 | `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
+| `GET` and `POST /api/saved/places` | 200 with your own places. A `label` that is already used gets the new place. Up to 12 |
+| `DELETE /api/saved/places/{id}` | 204, or 404 |
+| `GET` and `POST /api/saved/trips` | 200 with your own trips. Up to 8. 503 when no route can be worked out right now |
+| `POST /api/saved/trips/{id}/alerts` | 204 after switching `alerts` on or off for this trip |
+| `DELETE /api/saved/trips/{id}` | 204, or 404 |
+| `GET /api/push/key` | 200 with the public key that a browser needs for alerts |
+| `POST /api/push/devices`, `POST /api/push/devices/remove` | 204 after switching alerts on or off for one device |
+| `POST /api/push/test` | 204 after sending a test alert to one device |
+| `GET /api/admin/insights` | Admins only. 200 with totals, worst roads, states and repair times. Option: `days` |
+| `GET /api/admin/insights/without-state`, `POST /api/admin/insights/state` | Admins only. Fill in a state that could not be looked up |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
 
@@ -144,7 +156,7 @@ Sessions use an HTTP-only cookie and end after 7 days without activity. Without 
 
 ## Deleting an account
 
-People delete their own account with their password. Wrong passwords count towards the sign-in lock. The user row, codes, roles and "Still there?" answers are removed, and a notice is sent by email. Hazards, reports, photos and the status history stay, but `ReporterId` and `ChangedById` become empty, so nothing links them to the person. Admins must lose the role first, so the last admin can't vanish by accident.
+People delete their own account with their password. Wrong passwords count towards the sign-in lock. The user row, codes, roles, "Still there?" answers, saved places, saved trips and alert devices are removed, and a notice is sent by email. Hazards, reports, photos and the status history stay, but `ReporterId` and `ChangedById` become empty, so nothing links them to the person. Admins must lose the role first, so the last admin can't vanish by accident.
 
 ## Admins
 
@@ -175,6 +187,24 @@ Anyone signed in can say whether a hazard is still there. When at least 3 people
 
 Reporters get an email when their hazard is verified, under repair, resolved or rejected. These emails wait in memory, so a restart loses any that were not sent yet.
 
+### Reports that waited for a network
+
+The website keeps a report on the phone when there is no network and sends it later. `clientId` makes sure that a report sent twice is saved once. `seenAt` says when it was written. Times in the future or more than 14 days ago are ignored.
+
+### Trust
+
+Trust comes from decisions that admins made: a person's reports that were verified against those that were rejected. Joining a hazard that was already verified does not count. With at least 3 decisions, 80% or more is `Trusted` and under half is `Low`. Reports from trusted people come first in the review queue. Trust never verifies a hazard, and only admins see it.
+
+## Alerts
+
+A new hazard is compared with saved trips that have alerts on. People whose route passes within 75 m get one push message for each hazard. To stop one stranger alarming everyone, an unchecked hazard is only announced when two people reported it or a trusted person did. Otherwise the alert waits until an admin verifies it. Low severity is never announced.
+
+Messages are encrypted for the device (RFC 8291) and signed (RFC 8292) without an extra package. The signing key is worked out from `EmailVerification__HashKey`, so there is nothing to set up. If that value changes, devices sign up again the next time FOVE is opened. Only the real push services of Google, Apple, Mozilla and Microsoft are called. Alerts wait in memory, so a restart loses any that were not sent yet.
+
+## Road insights
+
+Totals always keep unchecked hazards apart from verified ones. A road's score adds up its open verified hazards, from 1 for low to 4 for critical severity. Repair time runs from the day a hazard was verified until it was marked as resolved. The state comes from Photon.
+
 ## Photos
 
 A report can have 4 photos: JPEG, PNG or WebP, up to 10 MB each. Each user can add 120 an hour. Photos can be added until the hazard is resolved or rejected.
@@ -195,7 +225,7 @@ Photos of one road or place itself come from Wikimedia Commons, matched by title
 
 ## Trips
 
-`mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved. The answer has the time, distance, main roads, steps with their turn, time and place on the route, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
+`mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved unless the person saves the trip. The answer has the time, distance, main roads, steps with their turn, time and place on the route, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
 
 Times do not include live traffic. There is no public bus timetable data for Nigeria, so a bus trip is the car route, without waiting or stops.
 

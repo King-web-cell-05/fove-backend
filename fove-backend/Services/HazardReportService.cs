@@ -17,8 +17,11 @@ public enum CreateReportStatus
 
 public record CreateReportResult(CreateReportStatus Status, Guid ReportId = default);
 
-public class HazardReportService(AppDbContext db, TimeProvider clock)
+public class HazardReportService(AppDbContext db, IHazardNewsQueue news, TimeProvider clock)
 {
+    /// <summary>A report can wait on a phone for this long. An older time is not believed.</summary>
+    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(14);
+
     public async Task<IReadOnlyList<CategoryResponse>> GetCategoriesAsync(
         CancellationToken cancellationToken) =>
         await db.HazardCategories
@@ -39,7 +42,13 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
             return new CreateReportResult(CreateReportStatus.UnknownCategory);
         }
 
+        if (await FindSentAsync(request.ClientId, reporterId, cancellationToken) is { } sentId)
+        {
+            return new CreateReportResult(CreateReportStatus.Created, sentId);
+        }
+
         var now = clock.GetUtcNow();
+        var seenAt = request.SeenAt?.ToUniversalTime();
         var roadName = Clean(request.RoadName ?? string.Empty);
 
         var report = new HazardReport
@@ -51,15 +60,23 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
             Severity = request.Severity!.Value,
             Latitude = request.Latitude!.Value,
             Longitude = request.Longitude!.Value,
-            CreatedAt = now
+            CreatedAt = now,
+            SeenAt = seenAt <= now && seenAt >= now - LongestWait ? seenAt : null,
+            ClientId = request.ClientId
         };
 
         if (request.HazardId is { } hazardId)
         {
-            return await JoinAsync(hazardId, report, cancellationToken);
+            var joined = await JoinAsync(hazardId, report, cancellationToken);
+            if (joined.Status == CreateReportStatus.Created)
+            {
+                news.Add(new HazardNews(hazardId));
+            }
+
+            return joined;
         }
 
-        db.Hazards.Add(new Hazard
+        var hazard = new Hazard
         {
             Id = Guid.CreateVersion7(now),
             CategoryId = categoryId,
@@ -80,12 +97,41 @@ public class HazardReportService(AppDbContext db, TimeProvider clock)
                     ChangedAt = now
                 }
             ]
-        });
+        };
+        db.Hazards.Add(hazard);
 
-        // One save is one transaction: all three rows are stored, or none.
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            // One save is one transaction: all three rows are stored, or none.
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Sent twice at once: the database kept the first one.
+            db.ChangeTracker.Clear();
+            if (await FindSentAsync(request.ClientId, reporterId, cancellationToken) is not { } firstId)
+            {
+                throw;
+            }
+
+            return new CreateReportResult(CreateReportStatus.Created, firstId);
+        }
+
+        news.Add(new HazardNews(hazard.Id));
         return new CreateReportResult(CreateReportStatus.Created, report.Id);
     }
+
+    /// <summary>The report that was already saved for this value from the phone.</summary>
+    private async Task<Guid?> FindSentAsync(
+        Guid? clientId,
+        string reporterId,
+        CancellationToken cancellationToken) =>
+        clientId is null
+            ? null
+            : await db.HazardReports
+                .Where(report => report.ReporterId == reporterId && report.ClientId == clientId)
+                .Select(report => (Guid?)report.Id)
+                .SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>Adds the report to a hazard that others reported before.</summary>
     private async Task<CreateReportResult> JoinAsync(

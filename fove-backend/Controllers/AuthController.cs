@@ -278,7 +278,7 @@ public class AuthController(
     }
 
     private async Task<CurrentUserResponse> ToResponseAsync(ApplicationUser user) =>
-        new(user.FullName, user.Email!, [.. await userManager.GetRolesAsync(user)]);
+        new(user.Id, user.FullName, user.Email!, [.. await userManager.GetRolesAsync(user)]);
 
     private ObjectResult TooSoon(int retryAfterSeconds)
     {

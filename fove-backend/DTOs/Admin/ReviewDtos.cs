@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using fove_backend.DTOs.Reports;
 using fove_backend.Models;
+using fove_backend.Services;
 
 namespace fove_backend.DTOs.Admin;
 
@@ -50,15 +51,18 @@ public class ReviewRequest
 }
 
 /// <param name="Title">From the first report about this hazard.</param>
+/// <param name="FromTrusted">Admins agreed with one of the reporters most of the time.</param>
 public record ReviewSummary(
     Guid Id,
     string Title,
+    int CategoryId,
     string Category,
     HazardSeverity Severity,
     HazardStatus Status,
     string? RoadName,
     int PhotoCount,
     int ReportCount,
+    bool FromTrusted,
     DateTimeOffset CreatedAt);
 
 public record ReviewCounts(int Waiting, int MaybeFixed, int Verified, int Resolved, int Rejected);
@@ -84,6 +88,7 @@ public record ReviewDetails(
 /// What one person sent. It never changes, also not after corrections. The name is
 /// null when that person deleted their account.
 /// </summary>
+/// <param name="SeenAt">Set when the report waited on the phone for a network.</param>
 public record ReviewReport(
     Guid Id,
     string Title,
@@ -91,6 +96,8 @@ public record ReviewReport(
     HazardSeverity Severity,
     string? ReporterName,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<PhotoResponse> Photos);
+    DateTimeOffset? SeenAt,
+    IReadOnlyList<PhotoResponse> Photos,
+    ReporterTrust? Trust = null);
 
 public record ReviewChange(HazardStatus Status, string? ChangedBy, DateTimeOffset ChangedAt);

@@ -10,6 +10,7 @@ using fove_backend.Services;
 using fove_backend.Services.Email;
 using fove_backend.Services.Photos;
 using fove_backend.Services.Places;
+using fove_backend.Services.Push;
 using fove_backend.Services.Trips;
 using fove_backend.Services.Weather;
 using Microsoft.AspNetCore.Authorization;
@@ -141,6 +142,21 @@ builder.Services.AddScoped<HazardMapService>();
 builder.Services.AddScoped<HazardCrowdService>();
 builder.Services.AddScoped<HazardReviewService>();
 builder.Services.AddScoped<UserListService>();
+builder.Services.AddScoped<ReporterTrustService>();
+builder.Services.AddScoped<InsightsService>();
+builder.Services.AddScoped<SavedService>();
+
+// Alerts about hazards on saved routes
+builder.Services.AddSingleton<PushKeys>();
+builder.Services.AddScoped<PushDeviceService>();
+builder.Services.AddHttpClient<PushSender>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+    // The address of a device is private, and this client would write it to the log
+    .RemoveAllLoggers();
+builder.Services.AddScoped<HazardNewsService>();
+builder.Services.AddSingleton<HazardNewsQueue>();
+builder.Services.AddSingleton<IHazardNewsQueue>(services => services.GetRequiredService<HazardNewsQueue>());
+builder.Services.AddHostedService(services => services.GetRequiredService<HazardNewsQueue>());
 builder.Services.AddScoped<UserSuspensionService>();
 
 // Weather
@@ -265,6 +281,16 @@ builder.Services.AddRateLimiter(options =>
         TripsController.RateLimitPolicy,
         "RateLimiting:TripsPerHour",
         300);
+
+    AddHourlyUserLimit(
+        SavedController.RateLimitPolicy,
+        "RateLimiting:SavedPerHour",
+        600);
+
+    AddHourlyUserLimit(
+        PushController.RateLimitPolicy,
+        "RateLimiting:PushPerHour",
+        60);
 
     void AddHourlyUserLimit(string policy, string setting, int defaultLimit) =>
         options.AddPolicy(policy, context =>

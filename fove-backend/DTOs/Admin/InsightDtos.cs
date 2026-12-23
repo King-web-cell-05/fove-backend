@@ -1,0 +1,49 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace fove_backend.DTOs.Admin;
+
+public class InsightsQuery
+{
+    /// <summary>Only hazards from the last days. Without it, all of them.</summary>
+    [Range(1, 3650)]
+    public int? Days { get; set; }
+}
+
+public record HazardWithoutState(Guid Id, double Latitude, double Longitude);
+
+public class HazardStateRequest
+{
+    [Required]
+    public Guid? HazardId { get; set; }
+
+    [Required]
+    [StringLength(100)]
+    public string State { get; set; } = string.Empty;
+}
+
+/// <param name="WithoutState">Hazards whose state is not known yet.</param>
+public record InsightsResponse(
+    InsightTotals Totals,
+    IReadOnlyList<RoadInsight> Roads,
+    IReadOnlyList<StateInsight> States,
+    int WithoutState,
+    RepairInsight Repairs);
+
+/// <param name="NotVerified">Reported, but nobody has checked them yet.</param>
+public record InsightTotals(int NotVerified, int VerifiedOpen, int Resolved, int Rejected);
+
+/// <param name="Score">Open verified hazards, counted 1 to 4 by severity.</param>
+public record RoadInsight(
+    string Name,
+    string? State,
+    int VerifiedOpen,
+    int Severe,
+    int NotVerified,
+    int Score);
+
+public record StateInsight(string State, int NotVerified, int VerifiedOpen, int Resolved);
+
+/// <summary>From the day FOVE verified a hazard until it was marked as resolved.</summary>
+/// <param name="MedianDays">Half were faster and half slower. Null when nothing is resolved.</param>
+/// <param name="OpenMedianDays">How long verified hazards that are still open have waited.</param>
+public record RepairInsight(int Resolved, double? MedianDays, int StillOpen, double? OpenMedianDays);
