@@ -121,6 +121,14 @@ Errors use the standard problem details JSON. `detail` is safe to show to users.
 
 Codes have 6 digits, last 5 minutes, work once and allow 5 attempts. A new code can be requested after 60 seconds, at most 5 times an hour. Each IP address can make 10 auth requests a minute.
 
+Two more limits stop one visitor from using up the emails that everybody shares. When one is reached, the answer is 429. The counts are in memory, so a restart starts them again.
+
+| Setting | Default | Limits |
+|---|---|---|
+| `EmailVerification__MaxCodesPerVisitorPerHour` | 20 | Code emails asked for from one IP address |
+| `EmailVerification__MaxCodesPerDay` | 250 | Code emails for everyone in 24 hours. Keep it below the daily limit of your Brevo plan |
+| `EmailVerification__CodesKeptForResets` | 50 | The part of the daily total that only password resets can use |
+
 Password reset codes follow the same rules, but have 8 digits and last 10 minutes. A reset signs the account out everywhere, opens a locked sign-in and sends a notice by email.
 
 Registering, and signing in before the email is verified, return an `ownerToken`. Verifying needs it together with the code. Otherwise someone could register a stranger's email again with their own password, and the stranger would confirm it. Registering again makes older tokens useless.

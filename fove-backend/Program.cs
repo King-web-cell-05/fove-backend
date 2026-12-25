@@ -110,6 +110,8 @@ builder.Services
     .BindConfiguration(BrevoOptions.SectionName);
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<CodeEmailLimits>();
 builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<LoginService>();

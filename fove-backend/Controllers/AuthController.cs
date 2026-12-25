@@ -17,6 +17,7 @@ public class AuthController(
     LoginService loginService,
     PasswordResetService passwordReset,
     AccountDeletionService deletion,
+    CodeEmailLimits limits,
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager) : ControllerBase
 {
@@ -32,6 +33,11 @@ public class AuthController(
         RegisterRequest request,
         CancellationToken cancellationToken)
     {
+        if (!limits.IsOpen(CodePurpose.VerifyEmail))
+        {
+            return TooManyEmails();
+        }
+
         var result = await registration.RegisterAsync(request, cancellationToken);
 
         switch (result.Status)
@@ -95,6 +101,11 @@ public class AuthController(
         ResendVerificationRequest request,
         CancellationToken cancellationToken)
     {
+        if (!limits.IsOpen(CodePurpose.VerifyEmail))
+        {
+            return TooManyEmails();
+        }
+
         var user = await userManager.FindByEmailAsync(request.Email.Trim());
 
         // Unknown and already verified emails get the normal answer, but no email.
@@ -111,6 +122,7 @@ public class AuthController(
             SendCodeStatus.Sent =>
                 Accepted(new ResendVerificationResponse(result.RetryAfterSeconds)),
             SendCodeStatus.TooSoon => TooSoon(result.RetryAfterSeconds),
+            SendCodeStatus.LimitReached => TooManyEmails(),
             _ => Problem(
                 detail: "We couldn't send the email. Please try again in a moment.",
                 statusCode: StatusCodes.Status503ServiceUnavailable)
@@ -128,11 +140,17 @@ public class AuthController(
         ForgotPasswordRequest request,
         CancellationToken cancellationToken)
     {
+        if (!limits.IsOpen(CodePurpose.ResetPassword))
+        {
+            return TooManyEmails();
+        }
+
         var result = await passwordReset.SendCodeAsync(request.Email, cancellationToken);
 
         return result?.Status switch
         {
             SendCodeStatus.TooSoon => TooSoon(result.RetryAfterSeconds),
+            SendCodeStatus.LimitReached => TooManyEmails(),
             SendCodeStatus.EmailFailed => Problem(
                 detail: "We couldn't send the email. Please try again in a moment.",
                 statusCode: StatusCodes.Status503ServiceUnavailable),
@@ -279,6 +297,10 @@ public class AuthController(
 
     private async Task<CurrentUserResponse> ToResponseAsync(ApplicationUser user) =>
         new(user.Id, user.FullName, user.Email!, [.. await userManager.GetRolesAsync(user)]);
+
+    private ObjectResult TooManyEmails() => Problem(
+        detail: "We can't send more codes right now. Please try again later.",
+        statusCode: StatusCodes.Status429TooManyRequests);
 
     private ObjectResult TooSoon(int retryAfterSeconds)
     {

@@ -20,4 +20,22 @@ public class EmailVerificationOptions
 
     [Range(1, 50)]
     public int MaxCodesPerHour { get; set; } = 5;
+
+    /// <summary>
+    /// For one internet address. Mobile networks put many people behind the same one,
+    /// so this must not be too low.
+    /// </summary>
+    [Range(1, 1000)]
+    public int MaxCodesPerVisitorPerHour { get; set; } = 20;
+
+    /// <summary>
+    /// For everyone together, in 24 hours. Keep it below what the Brevo plan allows,
+    /// because other emails need room too.
+    /// </summary>
+    [Range(1, 1_000_000)]
+    public int MaxCodesPerDay { get; set; } = 250;
+
+    /// <summary>The part of the daily total that sign-ups cannot use.</summary>
+    [Range(0, 1_000_000)]
+    public int CodesKeptForResets { get; set; } = 50;
 }

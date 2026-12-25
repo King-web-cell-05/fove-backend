@@ -15,7 +15,10 @@ public enum SendCodeStatus
 {
     Sent,
     TooSoon,
-    EmailFailed
+    EmailFailed,
+
+    /// <summary>Too many code emails went out, see CodeEmailLimits.</summary>
+    LimitReached
 }
 
 /// <summary>
@@ -34,6 +37,7 @@ public class EmailVerificationService(
     AppDbContext db,
     UserManager<ApplicationUser> userManager,
     IEmailService emailService,
+    CodeEmailLimits limits,
     IOptions<EmailVerificationOptions> options,
     TimeProvider timeProvider,
     ILogger<EmailVerificationService> logger)
@@ -93,6 +97,12 @@ public class EmailVerificationService(
             return new SendCodeResult(SendCodeStatus.TooSoon, wait);
         }
 
+        var taken = limits.Take(purpose);
+        if (taken is null)
+        {
+            return new SendCodeResult(SendCodeStatus.LimitReached, 0);
+        }
+
         // Only the newest code may work. Old rows are no longer needed for limits.
         foreach (var old in codes)
         {
@@ -137,6 +147,7 @@ public class EmailVerificationService(
         }
 
         // Nothing arrived, so do not make the user wait before trying again.
+        limits.GiveBack(taken);
         entity.LastSentAt = null;
         entity.ConsumedAt = now;
         await db.SaveChangesAsync(cancellationToken);
