@@ -14,6 +14,10 @@ namespace fove_backend.Services;
 public class InsightsService(AppDbContext db, TimeProvider clock)
 {
     private const int MaxRoads = 10;
+    private const int MaxMonths = 12;
+
+    /// <summary>Nigeria is one hour ahead of UTC all year.</summary>
+    private static readonly TimeSpan Nigeria = TimeSpan.FromHours(1);
 
     /// <summary>The place service is free and shared, so states are filled in bit by bit.</summary>
     private const int StatesAtOnce = 40;
@@ -38,6 +42,7 @@ public class InsightsService(AppDbContext db, TimeProvider clock)
                 hazard.Severity,
                 hazard.RoadName,
                 hazard.State,
+                Type = hazard.Category.Name,
                 VerifiedAt = hazard.StatusChanges
                     .Where(change => change.Status == HazardStatus.Verified)
                     .OrderBy(change => change.ChangedAt)
@@ -91,6 +96,26 @@ public class InsightsService(AppDbContext db, TimeProvider clock)
             .ThenByDescending(state => state.NotVerified + state.Resolved)
             .ThenBy(state => state.State);
 
+        GroupInsight Count(string name, Func<HazardStage, int> count) => new(
+            name,
+            count(HazardStage.Reported),
+            count(HazardStage.Verified),
+            count(HazardStage.Resolved));
+
+        var types = real
+            .GroupBy(row => row.Type)
+            .OrderByDescending(type => type.Count())
+            .ThenBy(type => type.Key)
+            .Select(type => Count(
+                type.Key,
+                stage => type.Count(row => HazardMapService.StageOf(row.Status) == stage)));
+
+        var severities = Enum.GetValues<HazardSeverity>()
+            .OrderDescending()
+            .Select(severity => Count(
+                severity.ToString(),
+                stage => known[stage].Count(row => row.Severity == severity)));
+
         var repaired = known[HazardStage.Resolved]
             .Where(row => row.VerifiedAt is not null && row.ResolvedAt >= row.VerifiedAt)
             .Select(row => (row.ResolvedAt!.Value - row.VerifiedAt!.Value).TotalDays)
@@ -109,7 +134,71 @@ public class InsightsService(AppDbContext db, TimeProvider clock)
             [.. roads],
             [.. states],
             real.Count(row => row.State is null),
-            new RepairInsight(repaired.Count, Median(repaired), waiting.Count, Median(waiting)));
+            new RepairInsight(repaired.Count, Median(repaired), waiting.Count, Median(waiting)),
+            [.. types],
+            [.. severities],
+            await GetMonthsAsync(now, cancellationToken));
+    }
+
+    /// <summary>
+    /// Starts at the first report, so that the months before FOVE was used don't look
+    /// like months without hazards.
+    /// </summary>
+    private async Task<IReadOnlyList<MonthInsight>> GetMonthsAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var hazards = db.Hazards.Where(hazard => hazard.Status != HazardStatus.Rejected);
+        var first = await hazards
+            .OrderBy(hazard => hazard.CreatedAt)
+            .Select(hazard => (DateTimeOffset?)hazard.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (first is null)
+        {
+            return [];
+        }
+
+        var last = MonthOf(now);
+        var start = last.AddMonths(1 - MaxMonths);
+        if (MonthOf(first.Value) > start)
+        {
+            start = MonthOf(first.Value);
+        }
+
+        var since = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), Nigeria).ToUniversalTime();
+        var reported = await hazards
+            .Where(hazard => hazard.CreatedAt >= since)
+            .Select(hazard => hazard.CreatedAt)
+            .ToListAsync(cancellationToken);
+        // A hazard that was opened again is not resolved, and one resolved twice counts once
+        var resolved = await hazards
+            .Where(hazard => hazard.Status == HazardStatus.Resolved)
+            .Select(hazard => hazard.StatusChanges
+                .Where(change => change.Status == HazardStatus.Resolved)
+                .OrderByDescending(change => change.ChangedAt)
+                .Select(change => (DateTimeOffset?)change.ChangedAt)
+                .FirstOrDefault())
+            .Where(resolvedAt => resolvedAt >= since)
+            .ToListAsync(cancellationToken);
+
+        var reportedIn = reported.CountBy(MonthOf).ToDictionary();
+        var resolvedIn = resolved.CountBy(time => MonthOf(time!.Value)).ToDictionary();
+        var months = new List<MonthInsight>();
+        for (var month = start; month <= last; month = month.AddMonths(1))
+        {
+            months.Add(new MonthInsight(
+                month,
+                reportedIn.GetValueOrDefault(month),
+                resolvedIn.GetValueOrDefault(month)));
+        }
+
+        return months;
+    }
+
+    private static DateOnly MonthOf(DateTimeOffset time)
+    {
+        var local = time.ToOffset(Nigeria);
+        return new DateOnly(local.Year, local.Month, 1);
     }
 
     /// <summary>

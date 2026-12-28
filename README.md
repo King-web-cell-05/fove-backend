@@ -112,7 +112,7 @@ This needs three things:
 | `GET /api/push/key` | 200 with the public key that a browser needs for alerts |
 | `POST /api/push/devices`, `POST /api/push/devices/remove` | 204 after switching alerts on or off for one device |
 | `POST /api/push/test` | 204 after sending a test alert to one device |
-| `GET /api/admin/insights` | Admins only. 200 with totals, worst roads, states and repair times. Option: `days` |
+| `GET /api/admin/insights` | Admins only. 200 with totals, worst roads, states, types, severities, repair times and up to 12 months. Option: `days`, which does not change the months |
 | `GET /api/admin/insights/without-state`, `POST /api/admin/insights/state` | Admins only. Fill in a state that could not be looked up |
 
 Errors use the standard problem details JSON. `detail` is safe to show to users.
@@ -212,6 +212,8 @@ Messages are encrypted for the device (RFC 8291) and signed (RFC 8292) without a
 ## Road insights
 
 Totals always keep unchecked hazards apart from verified ones. A road's score adds up its open verified hazards, from 1 for low to 4 for critical severity. Repair time runs from the day a hazard was verified until it was marked as resolved. The state comes from Photon.
+
+The months are in Nigerian time and start at the first report, at most 12 months back. A hazard counts as reported in the month it was first reported, and as resolved in the month an admin last marked it as resolved. Rejected hazards are left out. More reports can also mean that more people use FOVE.
 
 ## Photos
 

@@ -141,6 +141,65 @@ public sealed class TrustAndInsightTests : IDisposable
     }
 
     [Fact]
+    public async Task Insights_count_types_severities_and_months()
+    {
+        var ada = await _api.SignedIn();
+        var admin = await _api.SignedInAdmin();
+        async Task<JsonElement> Get(string query = "") =>
+            await admin.GetFromJsonAsync<JsonElement>("/api/admin/insights" + query);
+        static List<string> Groups(JsonElement insights, string name) =>
+            [.. insights.GetProperty(name).EnumerateArray().Select(item =>
+                $"{item.GetProperty("name")} {item.GetProperty("notVerified")} "
+                + $"{item.GetProperty("verifiedOpen")} {item.GetProperty("resolved")}")];
+        static List<string> Months(JsonElement insights) =>
+            [.. insights.GetProperty("months").EnumerateArray().Select(item =>
+                $"{item.GetProperty("month")} {item.GetProperty("reported")} {item.GetProperty("resolved")}")];
+
+        Assert.Empty(Months(await Get()));
+
+        await Report(ada, "Old pothole");
+        await Report(ada, "Repaired one");
+        await Report(ada, "Rejected one");
+        await Report(ada, "New flood");
+        await Decide(admin, "Rejected one", "Rejected");
+        await Decide(admin, "Repaired one", "Verified", "Resolved");
+
+        var nigeria = TimeSpan.FromHours(1);
+        var now = _api.Clock.GetUtcNow().ToOffset(nigeria);
+        var month = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, nigeria);
+        Task Made(string title, DateTimeOffset at) => _api.QueryAsync(async db => await db.Hazards
+            .Where(hazard => hazard.Reports.Any(report => report.Title == title))
+            .ExecuteUpdateAsync(set => set.SetProperty(hazard => hazard.CreatedAt, at.ToUniversalTime())));
+        string Name(int back) => month.AddMonths(-back).ToString("yyyy-MM-dd");
+
+        // Half past midnight in Nigeria is still the month before in UTC
+        await Made("Old pothole", month.AddMonths(-2).AddMinutes(30));
+        await Made("Repaired one", month.AddMonths(-2).AddDays(3));
+        await Made("New flood", now);
+        await _api.QueryAsync(async db => await db.Hazards
+            .Where(hazard => hazard.Reports.Any(report => report.Title == "New flood"))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(hazard => hazard.CategoryId, 4)
+                .SetProperty(hazard => hazard.Severity, HazardSeverity.Critical)));
+
+        var all = await Get();
+        Assert.Equal(["Pothole 1 0 1", "Flooding 1 0 0"], Groups(all, "types"));
+        Assert.Equal(["Critical 1 0 0", "High 1 0 1", "Moderate 0 0 0", "Low 0 0 0"], Groups(all, "severities"));
+        Assert.Equal([$"{Name(2)} 2 0", $"{Name(1)} 0 0", $"{Name(0)} 1 1"], Months(all));
+
+        // The period changes the breakdowns, but never the months
+        var recent = await Get("?days=1");
+        Assert.Equal(["Flooding 1 0 0"], Groups(recent, "types"));
+        Assert.Equal(Months(all), Months(recent));
+
+        await Made("Old pothole", month.AddMonths(-20));
+        var long_ = Months(await Get());
+        Assert.Equal(12, long_.Count);
+        Assert.Equal($"{Name(11)} 0 0", long_[0]);
+        Assert.Equal($"{Name(2)} 1 0", long_[9]);
+    }
+
+    [Fact]
     public async Task An_admin_can_fill_in_a_missing_state()
     {
         await Report(await _api.SignedIn(), "Somewhere else");
