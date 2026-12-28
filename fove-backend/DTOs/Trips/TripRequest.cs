@@ -23,4 +23,8 @@ public class TripRequest
     [Required]
     [EnumDataType(typeof(TripMode))]
     public TripMode? Mode { get; set; }
+
+    /// <summary>One of the routes from an earlier answer. Without it, the recommended one.</summary>
+    [MaxLength(32)]
+    public string? RouteId { get; set; }
 }

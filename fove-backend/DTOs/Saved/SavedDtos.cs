@@ -38,6 +38,10 @@ public class SaveTripRequest
     [EnumDataType(typeof(TripMode))]
     public TripMode? Mode { get; set; }
 
+    /// <summary>The route the person chose. Alerts watch this road.</summary>
+    [MaxLength(32)]
+    public string? RouteId { get; set; }
+
     public bool Alerts { get; set; }
 }
 

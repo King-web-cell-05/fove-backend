@@ -23,19 +23,31 @@ public class TripService(
         CancellationToken cancellationToken)
     {
         var mode = request.Mode!.Value;
-        var (status, route) = await routes.FindAsync(
+        var (status, found) = await routes.FindAsync(
             request.From!,
             request.To!,
             mode,
             cancellationToken);
-        if (route is null)
+        if (found.Count == 0)
         {
             return (status, null);
         }
 
+        // One after the other, because they share a database connection
+        var compared = new List<(Route Route, IReadOnlyList<TripHazard> Hazards)>();
+        foreach (var item in found)
+        {
+            compared.Add((item, await FindHazardsAsync(new RouteLine(item.Shape), userId, cancellationToken)));
+        }
+
+        var (options, reason) = RouteRules.Compare(mode, compared);
+
+        // Only the chosen route gets the weather, which comes from a shared free service
+        var id = options.Any(option => option.Id == request.RouteId) ? request.RouteId : options[0].Id;
+        var (route, onTheWay) = compared.Single(item => item.Route.Id == id);
+
         var leaveAt = clock.GetUtcNow();
         var line = new RouteLine(route.Shape);
-        var onTheWay = await FindHazardsAsync(line, userId, cancellationToken);
         var (forecast, incomplete) = await FindWeatherAsync(
             line,
             leaveAt,
@@ -54,7 +66,10 @@ public class TripService(
             onTheWay,
             forecast,
             incomplete,
-            TripRules.For(mode, route, leaveAt, onTheWay, forecast)));
+            TripRules.For(mode, route, leaveAt, onTheWay, forecast),
+            route.Id,
+            options,
+            reason));
     }
 
     private async Task<IReadOnlyList<TripHazard>> FindHazardsAsync(

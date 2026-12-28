@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using fove_backend.DTOs.Places;
 using fove_backend.DTOs.Trips;
@@ -14,7 +16,12 @@ public record Route(
     bool HasFerry,
     string Shape,
     IReadOnlyList<RoadPart> Roads,
-    IReadOnlyList<TripStep> Steps);
+    IReadOnlyList<TripStep> Steps)
+{
+    /// <summary>The same road always gets the same id, so a choice can be found again.</summary>
+    public string Id { get; } =
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Shape)))[..16];
+}
 
 public enum RouteStatus
 {
@@ -23,7 +30,13 @@ public enum RouteStatus
     Unavailable
 }
 
-public record RouteResult(RouteStatus Status, Route? Route = null);
+/// <param name="Routes">Only filled when found. The first is the one the service prefers.</param>
+public record RouteResult(RouteStatus Status, IReadOnlyList<Route> Routes)
+{
+    public RouteResult(RouteStatus status) : this(status, [])
+    {
+    }
+}
 
 /// <summary>
 /// Routes from Valhalla, using OpenStreetMap roads. The server only sees two
@@ -34,6 +47,9 @@ public class RouteService(
     IMemoryCache cache,
     ILogger<RouteService> logger)
 {
+    /// <summary>How many other routes to ask for. Often there are fewer.</summary>
+    private const int Alternates = 2;
+
     private static readonly TimeSpan CacheTime = TimeSpan.FromMinutes(30);
 
     // The public server is shared by everyone, so send one question at a time
@@ -95,6 +111,7 @@ public class RouteService(
                     new { lat = to.Latitude, lon = to.Longitude }
                 },
                 costing,
+                alternates = Alternates,
                 units = "kilometers",
                 language = "en-US"
             },
@@ -115,38 +132,50 @@ public class RouteService(
         var answer = await response.Content.ReadFromJsonAsync<Answer>(
             PlaceJson.Options,
             cancellationToken);
-        if (answer?.Trip is not { Summary: { } summary, Legs: [{ Shape: not null, Maneuvers: not null } leg] })
+        var first = ToRoute(answer?.Trip)
+            ?? throw new JsonException("The route answer was incomplete.");
+
+        return new RouteResult(
+            RouteStatus.Found,
+            [.. (answer!.Alternates ?? [])
+                .Select(other => ToRoute(other.Trip))
+                .OfType<Route>()
+                .Prepend(first)
+                .DistinctBy(route => route.Id)]);
+    }
+
+    private static Route? ToRoute(Trip? trip)
+    {
+        if (trip is not { Summary: { } summary, Legs: [{ Shape: not null, Maneuvers: not null } leg] })
         {
-            throw new JsonException("The route answer was incomplete.");
+            return null;
         }
 
         var line = new RouteLine(leg.Shape);
-        return new RouteResult(
-            RouteStatus.Found,
-            new Route(
-                summary.Time / 60,
-                summary.Length,
-                summary.HasToll,
-                summary.HasFerry,
-                leg.Shape,
-                [.. leg.Maneuvers
-                    .Where(step => step.StreetNames is { Length: > 0 })
-                    .GroupBy(step => step.StreetNames![0])
-                    .Select(road =>
-                    {
-                        var longest = road.MaxBy(step => step.Length)!;
-                        var (lat, lng) = line.Point(
-                            (longest.BeginShapeIndex + longest.EndShapeIndex) / 2);
-                        return new RoadPart(road.Key, road.Sum(step => step.Length), lat, lng);
-                    })
-                    .OrderByDescending(road => road.Km)
-                    .Take(6)],
-                [.. leg.Maneuvers.Select(step => new TripStep(
-                    step.Instruction,
-                    step.Length,
-                    step.Time / 60,
-                    step.BeginShapeIndex,
-                    TurnOf(step.Type)))]));
+        return new Route(
+            summary.Time / 60,
+            summary.Length,
+            summary.HasToll,
+            summary.HasFerry,
+            leg.Shape,
+            [.. leg.Maneuvers
+                .Where(step => step.StreetNames is { Length: > 0 })
+                .GroupBy(step => step.StreetNames![0])
+                .Select(road =>
+                {
+                    var longest = road.MaxBy(step => step.Length)!;
+                    var (lat, lng) = line.Point(
+                        (longest.BeginShapeIndex + longest.EndShapeIndex) / 2);
+                    return new RoadPart(road.Key, road.Sum(step => step.Length), lat, lng);
+                })
+                .OrderByDescending(road => road.Km)
+                .Take(6)],
+            [.. leg.Maneuvers.Select(step => new TripStep(
+                step.Instruction,
+                step.Length,
+                step.Time / 60,
+                step.BeginShapeIndex,
+                TurnOf(step.Type)))]);
     }
 
     // https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/#maneuver-types
@@ -169,7 +198,9 @@ public class RouteService(
 
     private sealed record Problem(int ErrorCode);
 
-    private sealed record Answer(Trip? Trip);
+    private sealed record Answer(Trip? Trip, Alternate[]? Alternates);
+
+    private sealed record Alternate(Trip? Trip);
 
     private sealed record Trip(Summary? Summary, Leg[]? Legs);
 

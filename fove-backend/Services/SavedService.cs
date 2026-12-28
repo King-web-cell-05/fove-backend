@@ -112,11 +112,13 @@ public class SavedService(AppDbContext db, RouteService routes, TimeProvider clo
             return SaveStatus.TooMany;
         }
 
-        var (status, route) = await routes.FindAsync(
+        var (status, found) = await routes.FindAsync(
             request.From!,
             request.To!,
             request.Mode!.Value,
             cancellationToken);
+        // Alerts must watch the road the person chose
+        var route = found.FirstOrDefault(item => item.Id == request.RouteId) ?? found.FirstOrDefault();
         if (route is null)
         {
             return status == RouteStatus.NotPossible ? SaveStatus.NoRoute : SaveStatus.Unavailable;

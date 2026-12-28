@@ -101,7 +101,7 @@ This needs three things:
 | `GET /api/admin/users` | Admins only. 200 with accounts, newest first. Options: `verified` (`true` or `false`), `search` (name or email), `page`, `pageSize` |
 | `GET /api/admin/users/counts` | Admins only. 200 with the number of verified and unverified accounts |
 | `POST /api/admin/users/{id}/suspension` | Admins only. 204 after suspending or restoring an account with `suspended`, or 409 for another admin |
-| `POST /api/trips` | 200 with a trip report for `from`, `to` and `mode`, 404 if there is no route, or 503 |
+| `POST /api/trips` | 200 with a trip report for `from`, `to`, `mode` and an optional `routeId`, 404 if there is no route, or 503 |
 | `GET /api/places/photos/named` | 200 with photos whose title contains `name`, or 503 |
 | `GET /api/weather` | 200 with the weather near `latitude`, `longitude`, or 503 |
 | `GET` and `POST /api/saved/places` | 200 with your own places. A `label` that is already used gets the new place. Up to 12 |
@@ -234,6 +234,8 @@ Photos of one road or place itself come from Wikimedia Commons, matched by title
 ## Trips
 
 `mode` is `Car`, `Bus`, `Motorcycle`, `Bicycle` or `Walk`. A trip starts now, and nothing about it is saved unless the person saves the trip. The answer has the time, distance, main roads, steps with their turn, time and place on the route, open hazards within 75 m of the route, the weather at the time you reach each part, and advice from fixed rules in `TripRules.cs`.
+
+When there are several sensible roads, `routes` holds up to three of them, the recommended one first, and `routeReason` says why. `RouteRules.cs` weighs the extra minutes against the reported hazards: a verified critical hazard is worth a 15 minute detour, a low one half a minute, and unverified ones count half. A recommended route is never more than 30% longer than the fastest (at least 10 and at most 60 minutes). No route is ever called safe, because FOVE only knows what people reported. Weather is not compared yet. Send a `routeId` from the answer to get another route in full, or to save a trip so that its alerts watch that road.
 
 Times do not include live traffic. There is no public bus timetable data for Nigeria, so a bus trip is the car route, without waiting or stops.
 

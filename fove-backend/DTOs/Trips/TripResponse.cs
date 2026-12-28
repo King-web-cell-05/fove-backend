@@ -8,6 +8,9 @@ namespace fove_backend.DTOs.Trips;
 /// <param name="Roads">The named roads used most, longest first.</param>
 /// <param name="Hazards">Open hazards on or beside the route, in the order they are reached.</param>
 /// <param name="WeatherIncomplete">True when the weather is missing for part of the route.</param>
+/// <param name="RouteId">Which of the routes this answer is about.</param>
+/// <param name="Routes">Up to three ways to go, the recommended one first.</param>
+/// <param name="RouteReason">Why that one is recommended. Null when there is only one.</param>
 public record TripResponse(
     TripMode Mode,
     double Minutes,
@@ -20,7 +23,28 @@ public record TripResponse(
     IReadOnlyList<TripHazard> Hazards,
     IReadOnlyList<TripWeather> Weather,
     bool WeatherIncomplete,
-    TripReport Report);
+    TripReport Report,
+    string RouteId,
+    IReadOnlyList<RouteOption> Routes,
+    string? RouteReason);
+
+/// <summary>One way to go, with enough to compare it and draw it.</summary>
+/// <param name="Via">The longest road that only this route uses, when it has a name.</param>
+/// <param name="Hazards">Open hazards on the way that people reported.</param>
+/// <param name="Severe">How many of them are high or critical.</param>
+/// <param name="Verified">How many of them were checked by an admin.</param>
+public record RouteOption(
+    string Id,
+    double Minutes,
+    double Km,
+    string Shape,
+    string? Via,
+    int Hazards,
+    int Severe,
+    int Verified,
+    bool Recommended,
+    bool Fastest,
+    bool FewestHazards);
 
 /// <summary>One named road, with a spot about halfway along it.</summary>
 public record RoadPart(string Name, double Km, double Latitude, double Longitude);
