@@ -42,6 +42,14 @@ public static class TripRules
                 $"{Count(hazards.Count - severe.Count, "less severe hazard")} reported on the way.");
         }
 
+        if (hazards.FirstOrDefault(item => item.RainExpected) is { } flood)
+        {
+            Add(
+                flood.Hazard.Stage == HazardStage.Verified ? DrivingLevel.Danger : DrivingLevel.Care,
+                $"Flooding is reported after {Km(flood.AtKm)}, and heavy rain is expected there. "
+                + "Never drive through moving water.");
+        }
+
         var storm = weather.FirstOrDefault(stop =>
             stop.Condition is WeatherCondition.Thunderstorm or WeatherCondition.HeavyRain);
         if (storm is not null)
@@ -84,7 +92,7 @@ public static class TripRules
                 $"It will feel like {hot.FeelsLikeC:0}°C {When(hot)}. Drink often and rest in the shade.");
         }
 
-        if (IsPartlyDark(leaveAt, route.Minutes))
+        if (DarkParts(leaveAt, route.Minutes) > 0)
         {
             Add(
                 DrivingLevel.Care,
@@ -119,19 +127,71 @@ public static class TripRules
             ordered);
     }
 
-    /// <summary>Nigeria is close to the equator: light from about 6 to 19, all year.</summary>
-    private static bool IsPartlyDark(DateTimeOffset leaveAt, double minutes)
+    /// <summary>
+    /// The first full hour in the next 12 without dangerous weather on the way. Only when
+    /// there is some now, and never a start that puts more of the trip in the dark.
+    /// </summary>
+    /// <param name="weatherAt">The weather on the way for a start at that time. Null when it is not known.</param>
+    public static string? LeaveTip(
+        double minutes,
+        DateTimeOffset leaveAt,
+        Func<DateTimeOffset, IReadOnlyList<TripWeather>?> weatherAt)
     {
+        if (weatherAt(leaveAt)?.FirstOrDefault(IsDangerous) is not { WholeDay: false } danger)
+        {
+            return null;
+        }
+
+        var darkNow = DarkParts(leaveAt, minutes);
+        var local = leaveAt.ToOffset(Nigeria);
+        var hour = new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour, 0, 0, Nigeria);
+        for (var later = 1; later <= 12; later++)
+        {
+            var start = hour.AddHours(later);
+            // Ten minutes from now is hardly another time
+            if (start - leaveAt < TimeSpan.FromMinutes(30) || DarkParts(start, minutes) > darkNow)
+            {
+                continue;
+            }
+
+            // The forecast for a whole day can't tell one hour from another
+            if (weatherAt(start) is { } weather
+                && !weather.Any(stop => stop.WholeDay || IsDangerous(stop)))
+            {
+                var what = danger.Condition switch
+                {
+                    WeatherCondition.Thunderstorm => "thunderstorm",
+                    WeatherCondition.HeavyRain => "heavy rain",
+                    _ => danger.VisibilityKm < 1 ? "poor visibility" : "very strong wind"
+                };
+                var day = start.Date == local.Date ? "" : " tomorrow";
+                return $"If you leave around {start.ToString("HH:mm", CultureInfo.InvariantCulture)}{day}, "
+                    + $"you may miss the {what}. Forecasts can change, so check again before you go.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsDangerous(TripWeather stop) => stop.Level == DrivingLevel.Danger;
+
+    /// <summary>
+    /// How many moments, half an hour apart, are in the dark. Nigeria is close to the
+    /// equator: light from about 6 to 19, all year.
+    /// </summary>
+    private static int DarkParts(DateTimeOffset leaveAt, double minutes)
+    {
+        var dark = 0;
         for (var passed = 0.0; ; passed = Math.Min(passed + 30, minutes))
         {
             if (leaveAt.AddMinutes(passed).ToOffset(Nigeria).Hour is < 6 or >= 19)
             {
-                return true;
+                dark++;
             }
 
             if (passed >= minutes)
             {
-                return false;
+                return dark;
             }
         }
     }

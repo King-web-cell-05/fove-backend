@@ -1,12 +1,13 @@
 using System.Globalization;
 using fove_backend.DTOs.Hazards;
 using fove_backend.DTOs.Trips;
+using fove_backend.DTOs.Weather;
 using fove_backend.Models;
 
 namespace fove_backend.Services.Trips;
 
 /// <summary>
-/// Compares routes by time and by the hazards people reported. Fixed rules, so that
+/// Compares routes by time, reported hazards and expected weather. Fixed rules, so that
 /// every recommendation can be explained. FOVE only knows what was reported, so no
 /// route is ever called safe.
 /// </summary>
@@ -19,11 +20,15 @@ public static class RouteRules
     private static double MostExtra(double fastest) => Math.Min(60, Math.Max(10, fastest * 0.3));
 
     /// <summary>The routes worth showing, the recommended one first, then the fastest.</summary>
-    /// <param name="found">Every route with the open hazards on it.</param>
+    /// <param name="found">
+    /// Every route with the open hazards on it, and the weather at evenly spaced points from
+    /// start to end. Without weather for all of them, it is left out of the comparison.
+    /// </param>
     public static (IReadOnlyList<RouteOption> Options, string? Reason) Compare(
         TripMode mode,
-        IReadOnlyList<(Route Route, IReadOnlyList<TripHazard> Hazards)> found)
+        IReadOnlyList<(Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather)> found)
     {
+        var weatherKnown = found.All(item => item.Weather is { Count: > 0 });
         var quickest = found.Min(item => item.Route.Minutes);
         var routes = found
             .Where(item => !IsTooSlow(item.Route.Minutes, quickest))
@@ -32,14 +37,16 @@ public static class RouteRules
                 item.Hazards.Count,
                 item.Hazards.Count(IsSevere),
                 item.Hazards.Count(hazard => hazard.Hazard.Stage == HazardStage.Verified),
-                item.Hazards.Sum(hazard => DelayWorth(mode, hazard))))
+                item.Hazards.Sum(hazard => DelayWorth(mode, hazard)),
+                weatherKnown ? WeatherWorth(mode, item.Route.Minutes, item.Weather!) : 0,
+                weatherKnown ? Worst(item.Weather!) : null))
             .OrderBy(item => item.Route.Minutes)
             .ToList();
 
         var fastest = routes[0];
         var best = routes
             .Where(item => item.Route.Minutes - quickest <= MostExtra(quickest))
-            .MinBy(item => item.Route.Minutes + item.Danger)!;
+            .MinBy(item => item.Route.Minutes + item.Danger + item.Weather)!;
 
         var fewest = routes.Min(item => item.Hazards);
         var calmest = routes.Min(item => item.Danger);
@@ -59,12 +66,45 @@ public static class RouteRules
                 Recommended: item == best,
                 Fastest: item == fastest,
                 // One deep pothole can be worse than two small ones. Then no route gets this name.
-                FewestHazards: differ && item.Hazards == fewest && item.Danger <= calmest))];
+                FewestHazards: differ && item.Hazards == fewest && item.Danger <= calmest,
+                item.WorstWeather?.Condition,
+                item.WorstWeather?.Level))];
 
         return (options, routes.Count == 1 ? null : Explain(best, fastest, routes));
     }
 
-    private sealed record Candidate(Route Route, int Hazards, int Severe, int Verified, double Danger);
+    private sealed record Candidate(Route Route, int Hazards, int Severe, int Verified, double Danger, double Weather, TripWeather? WorstWeather);
+
+    private static TripWeather Worst(IReadOnlyList<TripWeather> weather) =>
+        weather.OrderByDescending(stop => stop.Level).ThenByDescending(stop => stop.Condition).First();
+
+    /// <summary>
+    /// How many minutes of detour it is worth to avoid this weather. Dangerous weather makes
+    /// the time in it count 40% more, and weather that needs care 10%.
+    /// </summary>
+    private static double WeatherWorth(TripMode mode, double minutes, IReadOnlyList<TripWeather> weather)
+    {
+        var worth = 0.0;
+        for (var i = 0; i < weather.Count; i++)
+        {
+            var stop = weather[i];
+            // Each point stands for the road halfway to the points beside it
+            var share = weather.Count == 1 ? 1
+                : (i == 0 || i == weather.Count - 1 ? 0.5 : 1) / (weather.Count - 1);
+            var extra = stop.Level switch
+            {
+                DrivingLevel.Danger => 0.4,
+                DrivingLevel.Care => 0.1,
+                _ => 0
+            };
+
+            // The day's worst weather may come at another hour
+            worth += minutes * share * (stop.WholeDay ? extra / 2 : extra);
+        }
+
+        // No roof
+        return mode is TripMode.Motorcycle or TripMode.Bicycle or TripMode.Walk ? worth * 2 : worth;
+    }
 
     private static bool IsSevere(TripHazard item) =>
         item.Hazard.Severity is HazardSeverity.High or HazardSeverity.Critical;
@@ -86,6 +126,12 @@ public static class RouteRules
             minutes /= 2;
         }
 
+        // More water on a road that already floods
+        if (item.RainExpected)
+        {
+            minutes *= 2;
+        }
+
         // Someone on foot can step around most of them
         return mode == TripMode.Walk ? minutes / 2 : minutes;
     }
@@ -103,27 +149,49 @@ public static class RouteRules
 
     private static string Explain(Candidate best, Candidate fastest, List<Candidate> all)
     {
-        if (all.All(item => item.Hazards == 0))
-        {
-            return "The fastest. No hazards are reported on these routes, but that doesn't mean they are safe.";
-        }
+        const string noReports =
+            "No hazards are reported on these routes, but that doesn't mean they are safe.";
+        var nothingReported = all.All(item => item.Hazards == 0);
 
         if (best == fastest)
         {
+            // Less than a minute's worth is not a difference anyone would notice
+            var weather = all.Any(item => best.Weather - item.Weather >= 1)
+                ? " Another route may have better weather, but not enough to make up for the rest."
+                : "";
+            if (nothingReported)
+            {
+                return $"The fastest. {noReports}{weather}";
+            }
+
             var calmer = all.MinBy(item => item.Danger)!;
             if (calmer.Danger >= best.Danger)
             {
-                return all.All(item => item == best || item.Hazards > best.Hazards)
+                return (all.All(item => item == best || item.Hazards > best.Hazards)
                     ? "The fastest, with the fewest known hazards."
-                    : "The fastest. The other routes are no better for known hazards.";
+                    : "The fastest. The other routes are no better for known hazards.") + weather;
             }
 
             return $"The fastest. Another route has {Better(calmer, best)}, "
-                + $"but takes {Minutes(calmer.Route.Minutes - best.Route.Minutes)} longer.";
+                + $"but takes {Minutes(calmer.Route.Minutes - best.Route.Minutes)} longer.{weather}";
         }
 
-        return $"{Minutes(best.Route.Minutes - fastest.Route.Minutes)} longer than the fastest route, "
-            + $"with {Better(best, fastest)}.";
+        var gains = new List<string>();
+        if (best.Danger < fastest.Danger)
+        {
+            gains.Add(Better(best, fastest));
+        }
+
+        if (gains.Count == 0 || fastest.Weather - best.Weather >= 1)
+        {
+            gains.Add("better weather expected");
+        }
+
+        var reason = $"{Minutes(best.Route.Minutes - fastest.Route.Minutes)} longer than the fastest route, "
+            + $"with {string.Join(" and ", gains)}.";
+        return nothingReported ? $"{reason} {noReports}"
+            : best.Danger > fastest.Danger ? $"{reason} The fastest route has {Better(fastest, best)}."
+            : reason;
     }
 
     private static string Better(Candidate calmer, Candidate other)
