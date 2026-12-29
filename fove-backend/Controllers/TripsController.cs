@@ -57,4 +57,30 @@ public class TripsController(TripService trips) : ControllerBase
                 statusCode: StatusCodes.Status503ServiceUnavailable)
         };
     }
+
+    /// <summary>
+    /// For someone who is travelling: new severe hazards and dangerous weather on the rest
+    /// of the way, and another route when that is clearly better. Nothing is saved.
+    /// </summary>
+    [HttpPost("ahead")]
+    [EnableRateLimiting(RateLimitPolicy)]
+    [ProducesResponseType<AheadResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Ahead(
+        AheadRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!RouteLine.IsValid(request.Shape!))
+        {
+            ModelState.AddModelError(nameof(request.Shape), "This is not a route in Nigeria.");
+            return ValidationProblem();
+        }
+
+        return Ok(await trips.LookAheadAsync(
+            request,
+            User.FindFirstValue(ClaimTypes.NameIdentifier)!,
+            cancellationToken));
+    }
 }

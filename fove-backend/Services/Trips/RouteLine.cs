@@ -25,6 +25,31 @@ public class RouteLine
         _points = [.. points];
     }
 
+    /// <summary>False for text that is not an encoded line in or near Nigeria.</summary>
+    public static bool IsValid(string shape)
+    {
+        int values = 0, length = 0;
+        foreach (var letter in shape)
+        {
+            // Six letters are enough for any place on earth
+            if (letter is < (char)63 or > (char)126 || ++length > 6)
+            {
+                return false;
+            }
+
+            if (letter < 63 + 32)
+            {
+                values++;
+                length = 0;
+            }
+        }
+
+        return length == 0
+            && values >= 4
+            && values % 2 == 0
+            && Decode(shape).All(point => point is { Lat: >= 3 and <= 15, Lng: >= 1.5 and <= 16 });
+    }
+
     public double Km => _points[^1].Km;
 
     public (double South, double West, double North, double East) Bounds => (

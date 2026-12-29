@@ -410,6 +410,132 @@ public sealed class RouteChoiceTests : IDisposable
         Assert.Null(TripRules.LeaveTip(60, default, _ => null));
     }
 
+    private static object Ahead(string? shape = null, Guid[]? known = null, string knownWeather = "NoWarning") => new
+    {
+        from = new { latitude = 6.5, longitude = 3.3 },
+        to = new { latitude = 6.5, longitude = 3.5 },
+        mode = "Car",
+        shape = shape ?? Straight,
+        minutes = 40,
+        heading = 90,
+        known = known ?? [],
+        knownWeather
+    };
+
+    private static async Task<JsonElement> Look(HttpClient client, object request)
+    {
+        var response = await client.PostAsJsonAsync("/api/trips/ahead", request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static bool IsNull(JsonElement item, string name) =>
+        item.GetProperty(name).ValueKind == JsonValueKind.Null;
+
+    [Fact]
+    public async Task A_new_hazard_ahead_brings_an_offer_only_once()
+    {
+        ServiceSays();
+        _api.Weather.Says(Forecast(0));
+        var client = await _api.SignedIn();
+        var quiet = await Look(client, Ahead());
+        Assert.True(IsNull(quiet, "news") && IsNull(quiet, "offer"));
+
+        await AddHazard(6.5);
+        // The shared route service was not needed until now
+        Assert.Empty(_api.Routes.Requests);
+        var ahead = await Look(client, Ahead());
+
+        Assert.Equal("New on your route: critical pothole in 11 km, verified.", Text(ahead, "news"));
+        var offer = ahead.GetProperty("offer");
+        Assert.Equal("Another route is 6 min longer, with 1 fewer severe hazard.", Text(offer, "reason"));
+        Assert.Equal(Around, Text(offer.GetProperty("trip"), "shape"));
+        Assert.Equal(1, offer.GetProperty("trip").GetProperty("steps").GetArrayLength());
+        Assert.Contains("\"heading\":90", Encoding.UTF8.GetString(Assert.Single(_api.Routes.Bodies)));
+
+        var id = Assert.Single(ahead.GetProperty("hazards").EnumerateArray())
+            .GetProperty("hazard").GetProperty("id").GetGuid();
+        var again = await Look(client, Ahead(known: [id]));
+        Assert.True(IsNull(again, "news") && IsNull(again, "offer"));
+        Assert.Equal(1, again.GetProperty("hazards").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Small_or_unavoidable_news_brings_no_offer()
+    {
+        ServiceSays();
+        _api.Weather.Says(Forecast(0));
+        var client = await _api.SignedIn();
+        await AddHazard(6.5, HazardSeverity.Moderate);
+        Assert.True(IsNull(await Look(client, Ahead()), "news"));
+
+        // Severe, but the other road is just as bad
+        await AddHazard(6.5, HazardSeverity.High, HazardStatus.Submitted);
+        await AddHazard(6.55, HazardSeverity.High);
+        var ahead = await Look(client, Ahead());
+        Assert.EndsWith("high pothole in 11 km, not verified.", Text(ahead, "news"));
+        Assert.True(IsNull(ahead, "offer"));
+
+        // Without the route service there is still a warning
+        _api.Routes.Respond = () => new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        await AddHazard(6.5);
+        var warned = await Look(client, Ahead(Encode((6.5, 3.31), (6.5, 3.4), (6.5, 3.5))));
+        Assert.StartsWith("New on your route: 2 severe hazards.", Text(warned, "news"));
+    }
+
+    [Fact]
+    public async Task A_new_storm_is_news_but_a_known_one_is_not()
+    {
+        ServiceSays();
+        _api.Weather.Says(Forecast(95));
+        var client = await _api.SignedIn();
+        var ahead = await Look(client, Ahead());
+        Assert.Equal("A thunderstorm is now expected where you are.", Text(ahead, "news"));
+        Assert.Equal("Danger", Text(ahead, "weatherLevel"));
+        // The storm is on both roads
+        Assert.True(IsNull(ahead, "offer"));
+        Assert.True(IsNull(await Look(client, Ahead(knownWeather: "Danger")), "news"));
+    }
+
+    [Fact]
+    public async Task Looking_ahead_needs_an_account_and_a_real_line()
+    {
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await _api.HttpsClient().PostAsJsonAsync("/api/trips/ahead", Ahead())).StatusCode);
+        var client = await _api.SignedIn();
+        string[] broken =
+        [
+            "", "?", "~~~~", "~~~~~~~~~~?", "hello there", Encode((6.5, 3.3)), Straight + "?", Straight + "~",
+            Encode((51.5, 0.1), (51.6, 0.1)), new string('?', 100_001)
+        ];
+        foreach (var shape in broken)
+        {
+            Assert.Equal(
+                HttpStatusCode.BadRequest,
+                (await client.PostAsJsonAsync("/api/trips/ahead", Ahead(shape))).StatusCode);
+        }
+    }
+
+    [Fact]
+    public void A_route_that_is_only_faster_is_not_offered()
+    {
+        (Route, IReadOnlyList<TripHazard>, IReadOnlyList<TripWeather>?) Way(
+            string shape, double minutes, params TripHazard[] hazards) => (Road(shape, minutes), hazards, null);
+        var critical = On(HazardSeverity.Critical);
+        Assert.Null(RouteRules.Offer(TripMode.Car, Way("a", 60), [Way("b", 30)]));
+        // Four minutes better is not worth a change
+        Assert.Null(RouteRules.Offer(TripMode.Car, Way("a", 60, critical), [Way("b", 71)]));
+        Assert.Null(RouteRules.Offer(TripMode.Car, Way("a", 60, critical, critical), [Way("b", 79)]));
+        Assert.Null(RouteRules.Offer(TripMode.Car, Way("a", 60, critical), []));
+        Assert.Equal(
+            "Another route is 3 min faster, with 1 fewer severe hazard.",
+            RouteRules.Offer(TripMode.Car, Way("a", 60, critical), [Way("b", 57)])?.Reason);
+        Assert.StartsWith(
+            "Another route takes about as long,",
+            RouteRules.Offer(TripMode.Car, Way("a", 60, critical), [Way("b", 60)])?.Reason);
+    }
+
     [Fact]
     public void Fewer_but_worse_hazards_do_not_get_the_name()
     {

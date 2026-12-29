@@ -173,7 +173,41 @@ public static class TripRules
         return null;
     }
 
-    private static bool IsDangerous(TripWeather stop) => stop.Level == DrivingLevel.Danger;
+    /// <summary>
+    /// What a traveller should hear about the rest of the way. Null when nothing is new, or
+    /// not serious enough to take attention from the road.
+    /// </summary>
+    public static string? News(IReadOnlyList<TripHazard> fresh, TripWeather? danger)
+    {
+        var news = new List<string>();
+        var severe = fresh.Where(RouteRules.IsSevere).ToList();
+        if (severe.Count == 1)
+        {
+            var (atKm, hazard, _) = severe[0];
+            var name = $"{hazard.Severity} {hazard.Category}".ToLowerInvariant();
+            var verified = hazard.Stage == HazardStage.Verified ? "verified" : "not verified";
+            news.Add($"New on your route: {name} in {Km(atKm)}, {verified}.");
+        }
+        else if (severe.Count > 1)
+        {
+            news.Add($"New on your route: {severe.Count} severe hazards. The first is in {Km(severe[0].AtKm)}.");
+        }
+
+        if (danger is not null)
+        {
+            var what = danger.Condition switch
+            {
+                WeatherCondition.Thunderstorm => "A thunderstorm",
+                WeatherCondition.HeavyRain => "Heavy rain",
+                _ => danger.VisibilityKm < 1 ? "Very poor visibility" : "Very strong wind"
+            };
+            news.Add($"{what} is now expected {(danger.AtKm < 1 ? "where you are" : $"in {Km(danger.AtKm)}")}.");
+        }
+
+        return news.Count > 0 ? string.Join(" ", news) : null;
+    }
+
+    public static bool IsDangerous(TripWeather stop) => stop.Level == DrivingLevel.Danger;
 
     /// <summary>
     /// How many moments, half an hour apart, are in the dark. Nigeria is close to the

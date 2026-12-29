@@ -60,7 +60,8 @@ public class RouteService(
         LocationQuery from,
         LocationQuery to,
         TripMode mode,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        double? heading = null)
     {
         // Nobody publishes bus routes for Nigeria, so a bus follows the roads
         // a car would take.
@@ -74,7 +75,7 @@ public class RouteService(
 
         var key = string.Create(
             CultureInfo.InvariantCulture,
-            $"route:{costing}:{from.Latitude:F4},{from.Longitude:F4}:{to.Latitude:F4},{to.Longitude:F4}");
+            $"route:{costing}:{from.Latitude:F4},{from.Longitude:F4}:{to.Latitude:F4},{to.Longitude:F4}:{heading:F0}");
         if (cache.TryGetValue(key, out RouteResult? cached))
         {
             return cached!;
@@ -83,7 +84,7 @@ public class RouteService(
         try
         {
             var result = await Turns.RunAsync(
-                () => AskAsync(from, to, costing, cancellationToken),
+                () => AskAsync(from, to, costing, heading, cancellationToken),
                 cancellationToken);
             cache.Keep(key, result, CacheTime);
             return result;
@@ -99,15 +100,18 @@ public class RouteService(
         LocationQuery from,
         LocationQuery to,
         string costing,
+        double? heading,
         CancellationToken cancellationToken)
     {
         using var response = await http.PostAsJsonAsync(
             "route",
             new
             {
-                locations = new[]
+                locations = new object[]
                 {
-                    new { lat = from.Latitude, lon = from.Longitude },
+                    heading is { } degrees
+                        ? new { lat = from.Latitude, lon = from.Longitude, heading = (int)degrees % 360 }
+                        : new { lat = from.Latitude, lon = from.Longitude },
                     new { lat = to.Latitude, lon = to.Longitude }
                 },
                 costing,

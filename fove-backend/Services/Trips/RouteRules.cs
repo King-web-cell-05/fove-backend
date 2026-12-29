@@ -32,21 +32,14 @@ public static class RouteRules
         var quickest = found.Min(item => item.Route.Minutes);
         var routes = found
             .Where(item => !IsTooSlow(item.Route.Minutes, quickest))
-            .Select(item => new Candidate(
-                item.Route,
-                item.Hazards.Count,
-                item.Hazards.Count(IsSevere),
-                item.Hazards.Count(hazard => hazard.Hazard.Stage == HazardStage.Verified),
-                item.Hazards.Sum(hazard => DelayWorth(mode, hazard)),
-                weatherKnown ? WeatherWorth(mode, item.Route.Minutes, item.Weather!) : 0,
-                weatherKnown ? Worst(item.Weather!) : null))
+            .Select(item => Measure(mode, item, weatherKnown))
             .OrderBy(item => item.Route.Minutes)
             .ToList();
 
         var fastest = routes[0];
         var best = routes
             .Where(item => item.Route.Minutes - quickest <= MostExtra(quickest))
-            .MinBy(item => item.Route.Minutes + item.Danger + item.Weather)!;
+            .MinBy(item => item.Total)!;
 
         var fewest = routes.Min(item => item.Hazards);
         var calmest = routes.Min(item => item.Danger);
@@ -73,7 +66,62 @@ public static class RouteRules
         return (options, routes.Count == 1 ? null : Explain(best, fastest, routes));
     }
 
-    private sealed record Candidate(Route Route, int Hazards, int Severe, int Verified, double Danger, double Weather, TripWeather? WorstWeather);
+    /// <summary>A change of plan while driving must be worth at least this many minutes.</summary>
+    private const double WorthChanging = 5;
+
+    /// <summary>
+    /// Another route for someone who is already on the way. Null unless it is clearly better
+    /// for hazards or weather: a route that is only faster is not worth a distraction.
+    /// </summary>
+    public static (Route Route, string Reason)? Offer(
+        TripMode mode,
+        (Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather) current,
+        IReadOnlyList<(Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather)> others)
+    {
+        var weatherKnown = others.Append(current).All(item => item.Weather is { Count: > 0 });
+        var now = Measure(mode, current, weatherKnown);
+        var best = others
+            .Select(item => Measure(mode, item, weatherKnown))
+            .Where(item => item.Route.Minutes - now.Route.Minutes <= MostExtra(now.Route.Minutes))
+            .MinBy(item => item.Total);
+        if (best is null
+            || now.Total - best.Total < WorthChanging
+            || best.Danger + best.Weather >= now.Danger + now.Weather)
+        {
+            return null;
+        }
+
+        var extra = best.Route.Minutes - now.Route.Minutes;
+        var time = extra >= 1 ? $"is {Minutes(extra)} longer"
+            : extra <= -1 ? $"is {Minutes(-extra)} faster"
+            : "takes about as long";
+        var reason = $"Another route {time}, with {Gains(best, now)}.";
+        return (best.Route, best.Danger > now.Danger ? $"{reason} Your route has {Better(now, best)}." : reason);
+    }
+
+    private sealed record Candidate(
+        Route Route,
+        int Hazards,
+        int Severe,
+        int Verified,
+        double Danger,
+        double Weather,
+        TripWeather? WorstWeather)
+    {
+        public double Total => Route.Minutes + Danger + Weather;
+    }
+
+    private static Candidate Measure(
+        TripMode mode,
+        (Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather) item,
+        bool weatherKnown) => new(
+            item.Route,
+            item.Hazards.Count,
+            item.Hazards.Count(IsSevere),
+            item.Hazards.Count(hazard => hazard.Hazard.Stage == HazardStage.Verified),
+            item.Hazards.Sum(hazard => DelayWorth(mode, hazard)),
+            weatherKnown ? WeatherWorth(mode, item.Route.Minutes, item.Weather!) : 0,
+            weatherKnown ? Worst(item.Weather!) : null);
 
     private static TripWeather Worst(IReadOnlyList<TripWeather> weather) =>
         weather.OrderByDescending(stop => stop.Level).ThenByDescending(stop => stop.Condition).First();
@@ -106,7 +154,7 @@ public static class RouteRules
         return mode is TripMode.Motorcycle or TripMode.Bicycle or TripMode.Walk ? worth * 2 : worth;
     }
 
-    private static bool IsSevere(TripHazard item) =>
+    public static bool IsSevere(TripHazard item) =>
         item.Hazard.Severity is HazardSeverity.High or HazardSeverity.Critical;
 
     /// <summary>How many minutes of detour it is worth to avoid this hazard.</summary>
@@ -176,22 +224,27 @@ public static class RouteRules
                 + $"but takes {Minutes(calmer.Route.Minutes - best.Route.Minutes)} longer.{weather}";
         }
 
+        var reason = $"{Minutes(best.Route.Minutes - fastest.Route.Minutes)} longer than the fastest route, "
+            + $"with {Gains(best, fastest)}.";
+        return nothingReported ? $"{reason} {noReports}"
+            : best.Danger > fastest.Danger ? $"{reason} The fastest route has {Better(fastest, best)}."
+            : reason;
+    }
+
+    private static string Gains(Candidate best, Candidate other)
+    {
         var gains = new List<string>();
-        if (best.Danger < fastest.Danger)
+        if (best.Danger < other.Danger)
         {
-            gains.Add(Better(best, fastest));
+            gains.Add(Better(best, other));
         }
 
-        if (gains.Count == 0 || fastest.Weather - best.Weather >= 1)
+        if (gains.Count == 0 || other.Weather - best.Weather >= 1)
         {
             gains.Add("better weather expected");
         }
 
-        var reason = $"{Minutes(best.Route.Minutes - fastest.Route.Minutes)} longer than the fastest route, "
-            + $"with {string.Join(" and ", gains)}.";
-        return nothingReported ? $"{reason} {noReports}"
-            : best.Danger > fastest.Danger ? $"{reason} The fastest route has {Better(fastest, best)}."
-            : reason;
+        return string.Join(" and ", gains);
     }
 
     private static string Better(Candidate calmer, Candidate other)

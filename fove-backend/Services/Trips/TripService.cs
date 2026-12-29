@@ -42,16 +42,7 @@ public class TripService(
         var compared = new List<(Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather)>();
         foreach (var (item, itsLine) in lines)
         {
-            var onRoute = await FindHazardsAsync(itsLine, userId, cancellationToken);
-            compared.Add((
-                item,
-                [.. onRoute.Select(hazard => hazard with
-                {
-                    RainExpected = RainsOnFlood(hazard, itsLine, forecasts, leaveAt, item.Minutes)
-                })],
-                WeatherOn(itsLine, forecasts, leaveAt, item.Minutes) is var stops && stops.Contains(null)
-                    ? null
-                    : [.. stops.OfType<TripWeather>()]));
+            compared.Add(await ExamineAsync(item, itsLine, forecasts, leaveAt, userId, cancellationToken));
         }
 
         var (options, reason) = RouteRules.Compare(mode, compared);
@@ -84,6 +75,95 @@ public class TripService(
                 start => WeatherOn(line, forecasts, start, route.Minutes) is var stops && stops.Contains(null)
                     ? null
                     : [.. stops.OfType<TripWeather>()])));
+    }
+
+    /// <summary>
+    /// What is new on the rest of the way for someone who is travelling. The shared route
+    /// service is only asked when there is news.
+    /// </summary>
+    public async Task<AheadResponse> LookAheadAsync(
+        AheadRequest request,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        var mode = request.Mode!.Value;
+        var now = clock.GetUtcNow();
+        var line = new RouteLine(request.Shape!);
+        var current = new Route(request.Minutes!.Value, line.Km, false, false, request.Shape!, [], []);
+        var forecasts = await FindForecastsAsync([line], cancellationToken);
+        var (_, onTheWay, sky) = await ExamineAsync(current, line, forecasts, now, userId, cancellationToken);
+
+        // Without the forecast, keep what the traveller knows
+        var level = sky?.Max(stop => stop.Level) ?? request.KnownWeather;
+        var news = TripRules.News(
+            [.. onTheWay.Where(item => !request.Known.Contains(item.Hazard.Id))],
+            request.KnownWeather == DrivingLevel.Danger
+                ? null
+                : sky?.FirstOrDefault(stop => TripRules.IsDangerous(stop) && !stop.WholeDay));
+        if (news is null)
+        {
+            return new AheadResponse(onTheWay, level, null, null);
+        }
+
+        var (_, found) = await routes.FindAsync(
+            request.From!,
+            request.To!,
+            mode,
+            cancellationToken,
+            request.Heading);
+        var lines = found.Select(item => (Route: item, Line: new RouteLine(item.Shape))).ToList();
+        var theirForecasts = await FindForecastsAsync(lines.Select(item => item.Line), cancellationToken);
+        var others = new List<(Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather)>();
+        foreach (var (item, itsLine) in lines)
+        {
+            others.Add(await ExamineAsync(item, itsLine, theirForecasts, now, userId, cancellationToken));
+        }
+
+        if (RouteRules.Offer(mode, (current, onTheWay, sky), others) is not var (route, reason))
+        {
+            return new AheadResponse(onTheWay, level, news, null);
+        }
+
+        var (_, hazardsThere, skyThere) = others.Single(item => item.Route == route);
+        return new AheadResponse(onTheWay, level, news, new RouteOffer(
+            new TripResponse(
+                mode,
+                route.Minutes,
+                route.Km,
+                now,
+                now.AddMinutes(route.Minutes),
+                route.Shape,
+                route.Roads,
+                route.Steps,
+                hazardsThere,
+                skyThere ?? [],
+                skyThere is null,
+                TripRules.For(mode, route, now, hazardsThere, skyThere ?? []),
+                route.Id,
+                [],
+                RouteReason: null,
+                LeaveTip: null),
+            reason));
+    }
+
+    /// <summary>The weather is null when it is missing for part of the route.</summary>
+    private async Task<(Route Route, IReadOnlyList<TripHazard> Hazards, IReadOnlyList<TripWeather>? Weather)> ExamineAsync(
+        Route route,
+        RouteLine line,
+        Dictionary<(double, double), WeatherResponse?> forecasts,
+        DateTimeOffset leaveAt,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        var onRoute = await FindHazardsAsync(line, userId, cancellationToken);
+        var stops = WeatherOn(line, forecasts, leaveAt, route.Minutes);
+        return (
+            route,
+            [.. onRoute.Select(hazard => hazard with
+            {
+                RainExpected = RainsOnFlood(hazard, line, forecasts, leaveAt, route.Minutes)
+            })],
+            stops.Contains(null) ? null : [.. stops.OfType<TripWeather>()]);
     }
 
     private async Task<IReadOnlyList<TripHazard>> FindHazardsAsync(
