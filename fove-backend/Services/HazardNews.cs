@@ -56,6 +56,7 @@ public class HazardNewsService(
     /// <summary>The same distance that the trip planner uses for "on the way".</summary>
     private const double BesideKm = TripService.BesideKm;
     private const double Margin = 0.001;
+    private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(3);
 
     public async Task HandleAsync(HazardNews news, CancellationToken cancellationToken)
     {
@@ -136,15 +137,36 @@ public class HazardNewsService(
 
         var userIds = routes.Keys.ToList();
         var sent = 0;
-        foreach (var device in await db.PushDevices.AsNoTracking()
-            .Where(device => userIds.Contains(device.UserId))
-            .ToListAsync(cancellationToken))
+        async Task<List<PushDevice>> SendAsync(List<PushDevice> to)
         {
-            var result = await devices.SendAsync(
-                device,
-                Message(hazard, routes[device.UserId], verified),
-                cancellationToken);
-            sent += result == PushResult.Sent ? 1 : 0;
+            var failed = new List<PushDevice>();
+            foreach (var device in to)
+            {
+                var result = await devices.SendAsync(
+                    device,
+                    Message(hazard, routes[device.UserId], verified),
+                    cancellationToken);
+                if (result == PushResult.Sent)
+                {
+                    sent++;
+                }
+                else if (result == PushResult.Failed)
+                {
+                    failed.Add(device);
+                }
+            }
+
+            return failed;
+        }
+
+        var failed = await SendAsync(await db.PushDevices.AsNoTracking()
+            .Where(device => userIds.Contains(device.UserId))
+            .ToListAsync(cancellationToken));
+        if (failed.Count > 0)
+        {
+            // This hazard is never announced again, so a short outage gets a second chance.
+            await Task.Delay(RetryPause, cancellationToken);
+            await SendAsync(failed);
         }
 
         logger.LogInformation("Hazard {HazardId}: {Count} alerts sent.", hazard.Id, sent);

@@ -206,7 +206,7 @@ Trust comes from decisions that admins made: a person's reports that were verifi
 
 ## Alerts
 
-A new hazard is compared with saved trips that have alerts on. People whose route passes within 75 m get one push message for each hazard. To stop one stranger alarming everyone, an unchecked hazard is only announced when two people reported it or a trusted person did. Otherwise the alert waits until an admin verifies it. Low severity is never announced.
+A new hazard is compared with saved trips that have alerts on. People whose route passes within 75 m get one push message for each hazard. A device that can't be reached is tried once more after a few seconds. To stop one stranger alarming everyone, an unchecked hazard is only announced when two people reported it or a trusted person did. Otherwise the alert waits until an admin verifies it. Low severity is never announced.
 
 Messages are encrypted for the device (RFC 8291) and signed (RFC 8292) without an extra package. The signing key is worked out from `EmailVerification__HashKey`, so there is nothing to set up. If that value changes, devices sign up again the next time FOVE is opened. Only the real push services of Google, Apple, Mozilla and Microsoft are called. Alerts wait in memory, so a restart loses any that were not sent yet.
 

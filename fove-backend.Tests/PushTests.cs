@@ -246,6 +246,26 @@ public sealed class PushTests : IDisposable
     }
 
     [Fact]
+    public async Task A_short_outage_or_a_dead_device_does_not_lose_the_alert()
+    {
+        var driver = await Driver();
+        using var tablet = new TestPhone();
+        await tablet.SwitchOn(driver);
+        await Submit(await _api.SignedIn());
+        await Review(await _api.SignedInAdmin(), await HazardId(), "Submitted", "Verified");
+
+        // The first device is gone, the second one fails once and then works
+        var answers = new Queue<HttpStatusCode>(
+            [HttpStatusCode.Gone, HttpStatusCode.ServiceUnavailable, HttpStatusCode.Created]);
+        _api.Push.Respond = () => new HttpResponseMessage(answers.Dequeue());
+        await Work();
+
+        Assert.Empty(answers);
+        Assert.Equal(3, _api.Push.Bodies.Count);
+        Assert.Equal(1, await _api.QueryAsync(db => db.PushDevices.CountAsync()));
+    }
+
+    [Fact]
     public async Task A_shared_device_belongs_to_the_last_person()
     {
         var driver = await Driver();
