@@ -89,7 +89,7 @@ This needs three things:
 | `GET /api/hazards` | 200 with everyone's hazards in a map area. Needs `south`, `west`, `north`, `east`. Options: `categoryId`, `severity`, `stage` |
 | `GET /api/hazards/same` | 200 with open hazards of `categoryId` within 100 m of `latitude`, `longitude` |
 | `POST /api/hazards/{id}/confirmation` | 200, saves `stillThere` for the signed-in user. 409 if the hazard is resolved |
-| `GET /api/places/search?q=` | 200 with up to 6 places in Nigeria, or 503 |
+| `GET /api/places/search?q=` | 200 with up to 6 places in Nigeria, or 503. Houses without a name are included when `q` has a number |
 | `GET /api/places/name` | 200 with the road or area at `latitude`, `longitude`, or 503 |
 | `GET /api/places/photos` | 200 with photos of known places within 10 km, or 503 |
 | `GET /api/reports/counts` | 200 with the number of your own reports at each stage |

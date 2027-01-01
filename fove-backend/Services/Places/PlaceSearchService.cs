@@ -39,14 +39,24 @@ public class PlaceSearchService(
             return null;
         }
 
+        // Houses without a name only help someone who typed a number
+        var wantsNumber = search.Any(char.IsAsciiDigit);
         IReadOnlyList<PlaceResult> places = [.. features
-            .Where(feature => feature.Properties.Countrycode == "NG"
-                && !string.IsNullOrWhiteSpace(feature.Properties.Name))
-            .Select(feature => new PlaceResult(
-                feature.Properties.Name!,
-                Describe(feature.Properties, feature.Properties.Name!),
-                feature.Geometry.Coordinates[1],
-                feature.Geometry.Coordinates[0]))
+            .Where(feature => feature.Properties.Countrycode == "NG")
+            .Select(feature => (
+                Name: string.IsNullOrWhiteSpace(feature.Properties.Name)
+                    ? wantsNumber ? Address(feature.Properties) : null
+                    : feature.Properties.Name,
+                feature.Properties,
+                feature.Geometry.Coordinates))
+            .Where(place => place.Name is not null)
+            .Select(place => new PlaceResult(
+                place.Name!,
+                Describe(
+                    place.Properties with { Street = Address(place.Properties) ?? place.Properties.Street },
+                    place.Name!),
+                place.Coordinates[1],
+                place.Coordinates[0]))
             // A long road is stored in many pieces with the same name
             .DistinctBy(place => (place.Name, place.Detail))
             .Take(MaxResults)];
@@ -131,6 +141,20 @@ public class PlaceSearchService(
         return place?.Countrycode == "NG" ? NigerianStates.Find(place.State) : null;
     }
 
+    /// <summary>For example "10 Allen Avenue", or null when the number or road is unknown.</summary>
+    private static string? Address(Properties place)
+    {
+        if (string.IsNullOrWhiteSpace(place.Housenumber) || string.IsNullOrWhiteSpace(place.Street))
+        {
+            return null;
+        }
+
+        // Some people put the whole address into the road
+        return char.IsAsciiDigit(place.Street[0])
+            ? place.Street
+            : $"{place.Housenumber} {place.Street}";
+    }
+
     private static string Describe(Properties place, string name) =>
         string.Join(", ", new[] { place.Street, place.District, place.City, place.State }
             .Where(part => !string.IsNullOrWhiteSpace(part) && part != name)
@@ -162,6 +186,7 @@ public class PlaceSearchService(
 
     private sealed record Properties(
         string? Name,
+        string? Housenumber,
         string? Street,
         string? Locality,
         string? District,

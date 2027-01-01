@@ -44,6 +44,27 @@ public sealed class PlaceTests : IDisposable
         Assert.Contains("q=city%26x&limit", Assert.Single(_api.Places.Requests));
     }
 
+    [Theory]
+    [InlineData("10 allen avenue", "10 Allen Avenue: Ikeja|Pep: 10 Allen Avenue, Ikeja|Allen Avenue: Ikeja|Shop: 15 Aiyepe Ave, Ikeja")]
+    [InlineData("allen avenue", "Pep: 10 Allen Avenue, Ikeja|Allen Avenue: Ikeja|Shop: 15 Aiyepe Ave, Ikeja")]
+    public async Task Houses_are_found_by_their_number(string search, string expected)
+    {
+        _api.Places.Says(Features(
+            Place(new { housenumber = "10", street = "Allen Avenue", city = "Ikeja", countrycode = "NG" }),
+            Place(new { name = "Pep", housenumber = "10", street = "Allen Avenue", city = "Ikeja", countrycode = "NG" }),
+            Place(new { name = "Allen Avenue", city = "Ikeja", countrycode = "NG" }),
+            Place(new { name = "Shop", housenumber = "15", street = "15 Aiyepe Ave", city = "Ikeja", countrycode = "NG" }),
+            Place(new { housenumber = "7", countrycode = "NG" })));
+
+        var places = await (await _api.SignedIn()).GetFromJsonAsync<JsonElement>(
+            $"/api/places/search?q={Uri.EscapeDataString(search)}");
+
+        Assert.Equal(
+            expected.Split('|'),
+            places.EnumerateArray().Select(place =>
+                $"{place.GetProperty("name").GetString()}: {place.GetProperty("detail").GetString()}"));
+    }
+
     [Fact]
     public async Task A_spot_is_named_after_its_road_rather_than_the_nearest_shop()
     {
